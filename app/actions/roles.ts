@@ -2,6 +2,7 @@
 
 import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
+import { asegurarFichaVendedor } from '@/lib/ficha-vendedor'
 import { revalidatePath } from 'next/cache'
 import { getCurrentUser, permissionsAreWithinGrant, userHasPermission } from '@/lib/authorization'
 
@@ -253,9 +254,12 @@ export async function asignarRolAUsuarioAction(userId: number, roleId: number) {
       return { success: false, error: 'No puedes asignar un rol con más permisos que los que tienes.' }
     }
 
-    await prisma.user.update({
-      where: { id: Number(userId) },
-      data: { roleId: rol.id, rol: rol.nombre }
+    await prisma.$transaction(async tx => {
+      const actualizado = await tx.user.update({
+        where: { id: Number(userId) },
+        data: { roleId: rol.id, rol: rol.nombre }
+      })
+      await asegurarFichaVendedor(tx, actualizado)
     })
 
     revalidatePath('/dashboard/usuarios')

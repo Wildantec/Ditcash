@@ -38,6 +38,7 @@ export default function ModuloFacturasClient({
   const [gasolineraId, setGasolineraId] = useState('')
   const [nombreEstacionManual, setNombreEstacionManual] = useState('')
   const [chofer, setChofer] = useState('') 
+  const facturaEnEdicion = editingId ? listaRegistros.find(registro => registro.id === editingId) : undefined
   const [numFactura, setNumFactura] = useState('')
   const [precioTotal, setPrecioTotal] = useState('')
   const [fechaFactura, setFechaFactura] = useState('')
@@ -136,7 +137,7 @@ export default function ModuloFacturasClient({
     setMetodoPago(r.metodoPago || 'CONVENIO')
     setGasolineraId(r.gasolineraId ? String(r.gasolineraId) : '')
     setNombreEstacionManual(r.nombreEstacionManual || r.gasolinera?.nombre || '')
-    setChofer(r.chofer || '')
+    setChofer(vendedores.some(vendedor => vendedor.id === r.userId) ? String(r.userId) : 'historico')
     setNumFactura(r.numFactura && !r.numFactura.includes('-SEC-') ? r.numFactura : '')
     setPrecioTotal(String(r.precioTotal || ''))
     
@@ -160,13 +161,14 @@ export default function ModuloFacturasClient({
       return
     }
 
-    const choferLimpio = chofer.trim().toUpperCase()
-    const vSel = vendedores.find(v => String(v.nombre).trim().toUpperCase() === choferLimpio)
-    const placaAsignada = vSel?.asignacionesVehiculo?.[0]?.vehiculo?.placa || 'DIT-000'
+    const vSel = vendedores.find(v => String(v.id) === chofer)
+    const conservarResponsable = facturaEnEdicion && (chofer === 'historico' || vSel?.id === facturaEnEdicion.userId)
+    const choferLimpio = (conservarResponsable ? facturaEnEdicion.chofer : vSel?.nombre || '').trim().toUpperCase()
+    const placaAsignada = (conservarResponsable ? facturaEnEdicion.placaCarro : vSel?.asignacionesVehiculo?.[0]?.vehiculo?.placa) || 'DIT-000'
 
     const payload = {
       id: editingId || undefined,
-      userId: vSel ? Number(vSel.id) : 1, 
+      userId: conservarResponsable ? facturaEnEdicion.userId : vSel?.id,
       metodoPago,
       gasolineraId: metodoPago === 'CONVENIO' ? Number(gasolineraId) : 0,
       nombreEstacionManual: metodoPago === 'NO CONVENIO' ? nombreEstacionManual.trim().toUpperCase() : undefined,
@@ -549,10 +551,13 @@ export default function ModuloFacturasClient({
                 <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest ml-1">Vendedor Responsable *</label>
                 <select required value={chofer} onChange={(e) => setChofer(e.target.value)} className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-black text-xs text-[#001F3F] focus:outline-none uppercase cursor-pointer">
                   <option value="">-- SELECCIONE UN VENDEDOR --</option>
+                  {facturaEnEdicion && !vendedores.some(v => v.id === facturaEnEdicion.userId) && (
+                    <option value="historico">{facturaEnEdicion.chofer} (responsable registrado)</option>
+                  )}
                   {vendedores.map((v: any) => {
                     const placaVehiculo = v.asignacionesVehiculo?.[0]?.vehiculo?.placa || 'SIN AUTO';
                     return (
-                      <option key={v.id} value={v.nombre}>
+                      <option key={v.id} value={v.id}>
                         {v.nombre} ({placaVehiculo})
                       </option>
                     )

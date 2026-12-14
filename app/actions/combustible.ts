@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto'
 import { prisma } from '@/lib/prisma'
 import { revalidatePath } from 'next/cache'
 import { currentUserHasPermission, getCurrentUser } from '@/lib/authorization'
+import { usuarioActivo } from '@/lib/usuario-activo'
 import { validarServicio } from '@/lib/control-aceite'
 
 async function validarAccionSesion(moduloId: string, accion: 'ver' | 'crear' | 'editar' | 'eliminar') {
@@ -120,7 +121,7 @@ export async function registrarCierreRutaDiario(data: {
 
 export async function registrarFacturaCombustible(data: {
   id?: number              
-  userId: number          
+  userId?: number
   chofer?: string          
   placaCarro: string      
   gasolineraId: number    
@@ -144,6 +145,10 @@ export async function registrarFacturaCombustible(data: {
       return { success: false, error: 'Acceso Denegado: Tu rol no tiene permisos para REGISTRAR facturas de combustible.' }
     }
 
+    const responsable = data.userId && await prisma.user.findUnique({ where: { id: data.userId, ...usuarioActivo } })
+    if (!responsable) return { success: false, error: 'Selecciona un responsable activo.' }
+    const finalUserId = responsable.id
+
     numeracionIngresada = data.numFactura.trim().toUpperCase()
 
     let vehiculo = await prisma.vehiculo.findFirst();
@@ -151,14 +156,6 @@ export async function registrarFacturaCombustible(data: {
       vehiculo = await prisma.vehiculo.create({
         data: { placa: "DIT-000", marcaModelo: "INTERNO" }
       });
-    }
-
-    let finalUserId = data.userId;
-    if (data.chofer) {
-      const usuarioEncontrado = await prisma.user.findFirst({
-        where: { nombre: { contains: data.chofer.trim() } }
-      });
-      if (usuarioEncontrado) finalUserId = usuarioEncontrado.id;
     }
 
     finalGasolineraId = data.gasolineraId;
@@ -294,6 +291,9 @@ export async function crearVehiculoAction(data: {
     const existente = await prisma.vehiculo.findUnique({ where: { placa: placaNormalizada } })
     if (existente) return { success: false, error: 'Esta placa ya está registrada.' }
     
+    const usuario = data.userId ? await prisma.user.findUnique({ where: { id: data.userId, ...usuarioActivo } }) : null
+    if (data.userId && !usuario) return { success: false, error: 'Selecciona un conductor activo.' }
+
     const nuevoVehiculo = await prisma.vehiculo.create({
       data: {
         placa: placaNormalizada,
@@ -306,12 +306,11 @@ export async function crearVehiculoAction(data: {
     })
     
     let nombreChofer = "SIN ASIGNAR"
-    if (data.userId) {
-      const usuario = await prisma.user.findUnique({ where: { id: data.userId } })
-      if (usuario) nombreChofer = usuario.nombre || usuario.username
+    if (usuario) {
+      nombreChofer = usuario.nombre || usuario.username
 
       await prisma.asignacionVehiculo.create({
-        data: { userId: data.userId, vehiculoId: nuevoVehiculo.id, kmEntrega: data.kmActual }
+        data: { userId: usuario.id, vehiculoId: nuevoVehiculo.id, kmEntrega: data.kmActual }
       })
     }
 
@@ -468,6 +467,12 @@ export async function editarVehiculoAction(
     })
     if (!vehiculoBase) return { success: false, error: 'El vehículo no existe.' }
 
+    const reasignar = data.userId && data.userId !== vehiculoBase.asignaciones[0]?.userId
+    const nuevoChoferUser = reasignar
+      ? await prisma.user.findUnique({ where: { id: data.userId, ...usuarioActivo } })
+      : null
+    if (reasignar && !nuevoChoferUser) return { success: false, error: 'Selecciona un conductor activo.' }
+
     const kmRecorridos = data.kmRecorridosInput ?? 0
     const nuevoKmActualCalculado = kmRecorridos > 0 ? vehiculoBase.kmActual + kmRecorridos : data.kmActual
 
@@ -487,7 +492,7 @@ export async function editarVehiculoAction(
     
     let nombreChofer = vehiculoBase.asignaciones?.[0]?.user?.nombre || "SIN ASIGNAR"
 
-    if (data.userId && (!vehiculoBase.asignaciones?.[0] || vehiculoBase.asignaciones[0].userId !== data.userId)) {
+    if (nuevoChoferUser) {
       tipoMov = "CAMBIO_CHOFER"
       if (vehiculoBase.asignaciones?.[0]) {
         await prisma.asignacionVehiculo.update({
@@ -495,12 +500,11 @@ export async function editarVehiculoAction(
           data: { fechaFin: new Date(), kmRecepcion: nuevoKmActualCalculado }
         })
       }
-      const nuevoChoferUser = await prisma.user.findUnique({ where: { id: data.userId } })
-      nombreChofer = nuevoChoferUser ? (nuevoChoferUser.nombre || nuevoChoferUser.username) : "SIN ASIGNAR"
+      nombreChofer = nuevoChoferUser.nombre || nuevoChoferUser.username
       txtObs = `REASIGNACIÓN DE CONDUCTOR: ${nombreChofer.toUpperCase()}`
 
       await prisma.asignacionVehiculo.create({
-        data: { userId: data.userId, vehiculoId: id, kmEntrega: nuevoKmActualCalculado }
+        data: { userId: nuevoChoferUser.id, vehiculoId: id, kmEntrega: nuevoKmActualCalculado }
       })
     }
 
@@ -631,12 +635,10 @@ export async function editarFacturaCombustibleAction(id: number, data: any) {
     if (!facturaVieja) return { success: false, error: 'El registro no existe.' };
 
     // 1. Resolver el nuevo UserId / Vendedor si cambió
-    let finalUserId = data.userId;
-    if (data.chofer) {
-      const usuarioEncontrado = await prisma.user.findFirst({
-        where: { nombre: { contains: data.chofer.trim() } }
-      });
-      if (usuarioEncontrado) finalUserId = usuarioEncontrado.id;
+    const finalUserId = data.userId ?? facturaVieja.userId
+    if (finalUserId !== facturaVieja.userId &&
+        !await prisma.user.findUnique({ where: { id: finalUserId, ...usuarioActivo }, select: { id: true } })) {
+      return { success: false, error: 'Selecciona un responsable activo.' }
     }
 
     // 2. Reintegrar temporalmente el monto anterior para calcular disponibilidades reales

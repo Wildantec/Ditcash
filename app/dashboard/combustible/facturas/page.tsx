@@ -1,4 +1,5 @@
 import { prisma } from '@/lib/prisma'
+import { usuarioActivo } from '@/lib/usuario-activo'
 import { getCurrentUser, userHasPermission } from '@/lib/authorization'
 import { redirect } from 'next/navigation'
 import ModuloFacturasClient from '../../../../components/combustible/ModuloFacturasClient'
@@ -27,7 +28,7 @@ export default async function FacturasPage() {
       orderBy: { fechaFactura: 'desc' }
     }).catch(() => []),
     prisma.user.findMany({
-      where: { rol: 'VENDEDOR', activo: true },
+      where: { rol: 'VENDEDOR', ...usuarioActivo },
       include: {
         asignacionesVehiculo: {
           where: { fechaFin: null },
@@ -46,6 +47,7 @@ export default async function FacturasPage() {
 
     return {
       id: r.id ? Number(r.id) : Math.random(),
+      userId: r.userId,
       fechaFactura: r.fechaFactura ? new Date(r.fechaFactura).toISOString().split('T')[0] : '',
       chofer: nombreChofer.trim().toUpperCase(), 
       placa: r.vehiculo ? r.vehiculo.placa : (r.placaCarro || ''),

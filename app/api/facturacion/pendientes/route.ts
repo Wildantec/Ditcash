@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
+import { vendedorActivo } from '@/lib/usuario-activo'
 import { getCurrentUser, userHasPermission } from '@/lib/authorization'
 import { calificacionFacturacion, semanaFinalizada, validarPendiente } from '@/lib/facturacion-pendientes'
 
@@ -19,9 +20,11 @@ export async function POST(request: Request) {
     if (!body || typeof body !== 'object') throw new Error('Solicitud inválida.')
     const datos = validarPendiente(body)
     await prisma.$transaction(async tx => {
-      const evaluacion = await tx.evaluacionVendedor.findUnique({ where: { id: datos.evaluacionId }, include: { semana: true, pendientes: true, vendedor: true } })
-      if (!evaluacion) throw new Error('Guarda primero la evaluación de esta semana.')
-      if (!evaluacion.vendedor.activo) throw new Error('El vendedor está inactivo.')
+      const evaluacion = await tx.evaluacionVendedor.findUnique({
+        where: { id: datos.evaluacionId, vendedor: vendedorActivo },
+        include: { semana: true, pendientes: true }
+      })
+      if (!evaluacion) throw new Error('La evaluación no existe o el vendedor está inactivo.')
       await tx.pendienteFacturacion.create({ data: { ...datos, creadoPor: usuario.nombre || usuario.username } })
       await tx.evaluacionVendedor.update({ where: { id: evaluacion.id }, data: {
         revision: { increment: 1 },
@@ -39,6 +42,16 @@ export async function PATCH(request: Request) {
     const body = await request.json()
     const id = Number(body?.id)
     if (!Number.isSafeInteger(id) || id <= 0) throw new Error('El pendiente no es válido.')
+    if (Object.hasOwn(body, 'motivo')) {
+      const motivo = typeof body.motivo === 'string' ? body.motivo.trim() : ''
+      if (!motivo || motivo.length > 200) throw new Error('Indica un motivo de hasta 200 caracteres.')
+      const actualizado = await prisma.pendienteFacturacion.updateMany({
+        where: { id, regularizadoEn: null },
+        data: { motivo }
+      })
+      if (!actualizado.count) return NextResponse.json({ success: false, error: 'El pendiente ya fue regularizado o no existe.' }, { status: 409 })
+      return NextResponse.json({ success: true })
+    }
     await prisma.$transaction(async tx => {
       const pendiente = await tx.pendienteFacturacion.findUnique({ where: { id }, include: { evaluacion: { include: { semana: true, pendientes: true } } } })
       if (!pendiente) throw new Error('Pendiente no encontrado.')

@@ -16,7 +16,11 @@ export type Pendiente = {
   regularizadoPor: string | null
 }
 
-export function ListadoPendientesFacturacion({ puedeEditar, actualizar }: { puedeEditar: boolean; actualizar: (evaluacion: Evaluacion) => void }) {
+export function ListadoPendientesFacturacion({ puedeEditar, vendedoresActivos, actualizar }: {
+  puedeEditar: boolean
+  vendedoresActivos: readonly { id: number }[]
+  actualizar: (evaluacion: Evaluacion) => void
+}) {
   const [filas, setFilas] = useState<Evaluacion[]>([])
   const [seleccionada, setSeleccionada] = useState<Evaluacion | null>(null)
   const [error, setError] = useState('')
@@ -25,7 +29,7 @@ export function ListadoPendientesFacturacion({ puedeEditar, actualizar }: { pued
     const abort = new AbortController()
     async function cargar() {
       try {
-        const response = await fetch('/api/facturacion/evaluaciones', { cache: 'no-store', signal: abort.signal })
+        const response = await fetch('/api/facturacion/evaluaciones?historial=1', { cache: 'no-store', signal: abort.signal })
         const result = await response.json()
         if (!response.ok || !result.success) throw new Error(result.error || 'No se pudieron cargar los pendientes.')
         setFilas(result.data)
@@ -41,13 +45,14 @@ export function ListadoPendientesFacturacion({ puedeEditar, actualizar }: { pued
     <p className="rounded-xl bg-amber-50 p-3 text-sm font-bold text-amber-900">{pendientes.reduce((s, p) => s + p.pendiente.cantidad, 0)} contratos · ${pendientes.reduce((s, p) => s + Number(p.pendiente.valor), 0).toFixed(2)} por sumar</p>
     {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
     {loading ? <p className="text-sm text-slate-500">Cargando pendientes...</p> : <div className="overflow-x-auto"><table className="w-full text-left text-xs"><thead><tr>{['Vendedor', 'Semana', 'Motivo / referencia', 'Cantidad', 'Valor', 'Gestión'].map(t => <th key={t} className="p-3">{t}</th>)}</tr></thead><tbody>{pendientes.map(({ evaluacion, pendiente: p }) => <tr key={p.id} className="border-t border-slate-100"><td className="p-3 font-bold">{evaluacion.vendedor.nombre} {evaluacion.vendedor.apellido}</td><td className="p-3">{evaluacion.semana.nombre}</td><td className="p-3">{p.motivo}<span className="block text-slate-500">{p.referencia}</span></td><td className="p-3">{p.cantidad}</td><td className="p-3">${Number(p.valor).toFixed(2)}</td><td className="p-3"><button type="button" onClick={() => setSeleccionada(evaluacion)} className="rounded-lg bg-[#001F3F] px-3 py-2 font-bold text-white">Ver pendientes</button></td></tr>)}{pendientes.length === 0 && <tr><td colSpan={6} className="p-5 text-center text-slate-500">No hay contratos pendientes de sumar.</td></tr>}</tbody></table></div>}
-    {seleccionada && <PendientesFacturacion key={seleccionada.id} evaluacion={seleccionada} puedeEditar={puedeEditar} cerrar={() => setSeleccionada(null)} actualizar={evaluacion => { setSeleccionada(evaluacion); setFilas(actuales => actuales.map(e => e.id === evaluacion.id ? evaluacion : e)); actualizar(evaluacion) }} />}
+    {seleccionada && <PendientesFacturacion key={seleccionada.id} evaluacion={seleccionada} puedeEditar={puedeEditar} vendedorActivo={vendedoresActivos.some(v => v.id === seleccionada.vendedorId)} cerrar={() => setSeleccionada(null)} actualizar={evaluacion => { setSeleccionada(evaluacion); setFilas(actuales => actuales.map(e => e.id === evaluacion.id ? evaluacion : e)); actualizar(evaluacion) }} />}
   </section>
 }
 
-export default function PendientesFacturacion({ evaluacion, puedeEditar, cerrar, actualizar }: {
+export default function PendientesFacturacion({ evaluacion, puedeEditar, vendedorActivo = true, cerrar, actualizar }: {
   evaluacion: Evaluacion
   puedeEditar: boolean
+  vendedorActivo?: boolean
   cerrar: () => void
   actualizar: (evaluacion: Evaluacion) => void
 }) {
@@ -56,6 +61,7 @@ export default function PendientesFacturacion({ evaluacion, puedeEditar, cerrar,
   const [ocupado, setOcupado] = useState(false)
   const [error, setError] = useState('')
   const [confirmarId, setConfirmarId] = useState<number | null>(null)
+  const [edicion, setEdicion] = useState<{ id: number; motivo: string } | null>(null)
   const [form, setForm] = useState({ cantidad: '', valor: '', motivo: '', referencia: '' })
   useEffect(() => { dialogo.current?.showModal() }, [])
 
@@ -66,12 +72,13 @@ export default function PendientesFacturacion({ evaluacion, puedeEditar, cerrar,
       const response = await fetch('/api/facturacion/pendientes', { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
       const result = await response.json()
       if (!response.ok || !result.success) throw new Error(result.error || 'No se pudo guardar.')
-      const recarga = await fetch(`/api/facturacion/evaluaciones?semanaId=${fila.semanaId}`, { cache: 'no-store' })
+      const recarga = await fetch(`/api/facturacion/evaluaciones?semanaId=${fila.semanaId}&historial=1`, { cache: 'no-store' })
       const datos = await recarga.json()
       if (!recarga.ok || !datos.success) throw new Error('El cambio se guardó. Cierra y recarga la semana para ver los totales actualizados.')
       const nueva = (datos.data as Evaluacion[]).find(e => e.id === fila.id)
       if (!nueva) throw new Error('No se encontró la evaluación actualizada.')
       setFila(nueva); actualizar(nueva); setConfirmarId(null)
+      setEdicion(null)
       if (method === 'POST') setForm({ cantidad: '', valor: '', motivo: '', referencia: '' })
     } catch (caught) { setError(caught instanceof Error ? caught.message : 'No se pudo guardar.') }
     finally { setOcupado(false) }
@@ -84,7 +91,8 @@ export default function PendientesFacturacion({ evaluacion, puedeEditar, cerrar,
     <p className="mb-4 text-xs text-slate-500">Registra únicamente contratos y valores que todavía no están incluidos en los totales. Al regularizarlos se suman a esta misma semana.</p>
     {semanaFinalizada(fila.semana.fechaFin) && <p className="mb-4 text-xs text-slate-600">Semana finalizada: la regularización actualiza contratos y ventas y conserva la calificación de cierre.</p>}
     {error && <p role="alert" className="mb-3 text-sm text-red-600">{error}</p>}
-    {puedeEditar && <form onSubmit={event => { event.preventDefault(); void ejecutar('POST', { ...form, evaluacionId: fila.id }) }} className="mb-4 grid gap-3 rounded-xl border border-slate-200 p-4 sm:grid-cols-2">
+    {!vendedorActivo && <p className="mb-4 text-sm text-slate-600">Vendedor inactivo. Puedes gestionar lo ya registrado, pero no agregar pendientes.</p>}
+    {puedeEditar && vendedorActivo && <form onSubmit={event => { event.preventDefault(); void ejecutar('POST', { ...form, evaluacionId: fila.id }) }} className="mb-4 grid gap-3 rounded-xl border border-slate-200 p-4 sm:grid-cols-2">
       <label className="text-xs font-bold">Cantidad<input required disabled={ocupado} type="number" min="1" max="2147483647" step="1" value={form.cantidad} onChange={e => setForm({ ...form, cantidad: e.target.value })} className="mt-1 block w-full rounded-lg border p-2" /></label>
       <label className="text-xs font-bold">Valor por sumar ($)<input required disabled={ocupado} type="number" min="0.01" step="0.01" value={form.valor} onChange={e => setForm({ ...form, valor: e.target.value })} className="mt-1 block w-full rounded-lg border p-2" /></label>
       <label className="text-xs font-bold">Motivo<input required disabled={ocupado} maxLength={200} list="motivos-pendiente" value={form.motivo} onChange={e => setForm({ ...form, motivo: e.target.value })} className="mt-1 block w-full rounded-lg border p-2" /><datalist id="motivos-pendiente"><option>Falta cédula</option><option>Mediación</option><option>Mercadería por entregar</option><option>Documentación incompleta</option></datalist></label>
@@ -93,7 +101,20 @@ export default function PendientesFacturacion({ evaluacion, puedeEditar, cerrar,
     </form>}
     <div className="space-y-3">{abiertos.length === 0 && <p className="text-sm text-slate-500">Sin pendientes por sumar.</p>}{abiertos.map(p => <div key={p.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 p-3 text-sm">
       <div><strong>{p.motivo}</strong><p>{p.cantidad} contratos · ${Number(p.valor).toFixed(2)}</p>{p.referencia && <p className="text-xs text-slate-500">{p.referencia}</p>}</div>
-      {puedeEditar && (confirmarId === p.id ? <div className="space-y-2"><p className="text-xs font-bold">¿Sumar estos valores a {fila.semana.nombre}?</p><div className="flex gap-2"><button disabled={ocupado} type="button" onClick={() => void ejecutar('PATCH', { id: p.id })} className="rounded-lg bg-emerald-700 px-3 py-2 text-xs font-bold text-white disabled:opacity-50">Confirmar y sumar</button><button disabled={ocupado} type="button" onClick={() => setConfirmarId(null)} className="rounded-lg border px-3 py-2 text-xs">Cancelar</button></div></div> : <button disabled={ocupado} type="button" onClick={() => setConfirmarId(p.id)} className="rounded-lg bg-emerald-700 px-3 py-2 text-xs font-bold text-white disabled:opacity-50">Regularizar y sumar</button>)}
+      {puedeEditar && (confirmarId === p.id ? <div className="space-y-2"><p className="text-xs font-bold">¿Sumar estos valores a {fila.semana.nombre}?</p><div className="flex gap-2"><button disabled={ocupado} type="button" onClick={() => void ejecutar('PATCH', { id: p.id })} className="rounded-lg bg-emerald-700 px-3 py-2 text-xs font-bold text-white disabled:opacity-50">Confirmar y sumar</button><button disabled={ocupado} type="button" onClick={() => setConfirmarId(null)} className="rounded-lg border px-3 py-2 text-xs">Cancelar</button></div></div> : <div className="flex flex-wrap gap-2">
+        <button disabled={ocupado} type="button" onClick={() => { setConfirmarId(null); setEdicion({ id: p.id, motivo: p.motivo }) }} className="rounded-lg border px-3 py-2 text-xs font-bold">Editar motivo</button>
+        <button disabled={ocupado || edicion?.id === p.id} type="button" onClick={() => { setEdicion(null); setConfirmarId(p.id) }} className="rounded-lg bg-emerald-700 px-3 py-2 text-xs font-bold text-white disabled:opacity-50">Regularizar y sumar</button></div>)}
+      {puedeEditar && edicion?.id === p.id && (
+        <form className="w-full space-y-2" onSubmit={event => { event.preventDefault(); void ejecutar('PATCH', edicion) }}>
+          <label className="block text-xs font-bold">Motivo pendiente
+            <textarea required disabled={ocupado} rows={2} maxLength={200} value={edicion.motivo} onChange={event => setEdicion({ id: p.id, motivo: event.target.value })} className="mt-1 block w-full rounded-lg border p-2" />
+          </label>
+          <div className="flex gap-2">
+            <button disabled={ocupado || !edicion.motivo.trim()} className="rounded-lg bg-[#001F3F] px-3 py-2 text-xs font-bold text-white disabled:opacity-50">Guardar motivo</button>
+            <button disabled={ocupado} type="button" onClick={() => setEdicion(null)} className="rounded-lg border px-3 py-2 text-xs">Cancelar</button>
+          </div>
+        </form>
+      )}
     </div>)}</div>
     <details className="mt-5"><summary className="cursor-pointer text-sm font-bold">Historial de regularizados ({historial.length})</summary>{historial.map(p => <div key={p.id} className="border-b border-slate-100 py-3 text-sm"><strong>{p.motivo}</strong> · {p.cantidad} contratos · ${Number(p.valor).toFixed(2)}{p.referencia && <p className="text-xs text-slate-500">{p.referencia}</p>}<p className="text-xs text-slate-500">Sumado el {new Date(p.regularizadoEn!).toLocaleString('es-EC')} por {p.regularizadoPor}</p></div>)}</details>
   </dialog>

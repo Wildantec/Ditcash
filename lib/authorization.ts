@@ -2,6 +2,7 @@ import { cookies } from 'next/headers'
 import { prisma } from '@/lib/prisma'
 import { AUTH_SESSION_COOKIE, readAuthSessionToken } from '@/lib/auth-session'
 import { PermisoModulo, tienePermiso } from '@/lib/permisos'
+import { estaActivo } from '@/lib/usuario-activo'
 
 export type AccionPermiso = 'ver' | 'crear' | 'editar' | 'eliminar'
 
@@ -16,8 +17,7 @@ export async function getCurrentUser() {
   })
   if (
     !usuario ||
-    !usuario.activo ||
-    usuario.estado !== 'Activo' ||
+    !estaActivo(usuario) ||
     usuario.rol.trim().toUpperCase() === 'CLIENTE'
   ) return null
 

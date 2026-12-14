@@ -81,7 +81,7 @@ export default function UsuariosPage({ usuarioSesion }: { usuarioSesion?: any })
       ) : (
         error
           ? <div className="p-12 text-center text-red-600 font-bold text-sm">{error}</div>
-          : <ListaUsuarios usuarios={usuarios} usuarioSesion={sesion} />
+          : <ListaUsuarios usuarios={usuarios} usuarioSesion={sesion} onEliminar={id => setUsuarios(actuales => actuales.filter(usuario => usuario.id !== id))} />
       )}
     </div>
   )

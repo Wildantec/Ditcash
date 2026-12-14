@@ -4,6 +4,7 @@ import { prisma } from '@/lib/prisma'
 import { revalidatePath } from 'next/cache'
 import { v2 as cloudinary } from 'cloudinary'
 import { currentUserHasPermission, getCurrentUser } from '@/lib/authorization'
+import { vendedorActivo } from '@/lib/usuario-activo'
 
 cloudinary.config({
   cloud_name: process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME,
@@ -214,7 +215,7 @@ export async function solicitarCanjeAction(premioId: number) {
     if (!usuarioActual) return { success: false, error: "Sesión no encontrada" }
 
     const vendedor = await prisma.vendedor.findUnique({
-      where: { usuarioId: usuarioActual.id }
+      where: { usuarioId: usuarioActual.id, ...vendedorActivo }
     })
     if (!vendedor) return { success: false, error: "Vendedor no encontrado" }
     
@@ -291,7 +292,7 @@ export async function realizarCanjeAction(vendedorId: number, premioId: number) 
 
     const resultado = await prisma.$transaction(async (tx: any) => {
       const premio = await tx.premio.findUnique({ where: { id: premioId } });
-      const vendedor = await tx.vendedor.findUnique({ where: { id: vendedorId } });
+      const vendedor = await tx.vendedor.findUnique({ where: { id: vendedorId, ...vendedorActivo } });
 
       if (!premio || !vendedor) {
         throw new Error("Premio o Vendedor no encontrado");

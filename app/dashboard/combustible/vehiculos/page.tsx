@@ -1,4 +1,5 @@
 import { prisma } from '@/lib/prisma'
+import { usuarioActivo } from '@/lib/usuario-activo'
 import { getCurrentUser, userHasPermission } from '@/lib/authorization'
 import { redirect } from 'next/navigation'
 import ModuloVehiculosAdmin from '../../../../components/combustible/ParametrizacionFormularios'
@@ -36,7 +37,7 @@ export default async function ParametrizacionCombustiblePage() {
   })
 
   const vendedoresAraujo = await prisma.user.findMany({
-    where: { rol: 'VENDEDOR', activo: true },
+    where: { rol: 'VENDEDOR', ...usuarioActivo },
     orderBy: { nombre: 'asc' }
   })
 

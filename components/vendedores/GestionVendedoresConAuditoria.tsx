@@ -25,12 +25,7 @@ const inicializar = useCallback(async () => {
       setLoading(true)
       const data = await getVendedoresRanking()
       
-      const filtrados = (data || []).filter((u: any) => {
-        const nombre = u.nombre?.toLowerCase() || '';
-        const username = u.username?.toLowerCase() || '';
-        const rol = u.rol?.toLowerCase() || '';
-        return !(nombre.includes('admin') || username.includes('admin') || rol === 'admin');
-      })
+      const filtrados = data || []
       
       setVendedores(filtrados)
       
@@ -216,6 +211,7 @@ const inicializar = useCallback(async () => {
                     <tr key={v.id} className="group hover:bg-slate-50 transition-colors">
                       <td className="px-10 py-6 font-black uppercase text-[13px]">
                         {v.nombre}
+                        {!v.activo && <span className="ml-2 text-[10px] text-red-600">Inactivo</span>}
                         <p className="text-[9px] text-slate-300 font-bold normal-case italic">CI: {v.cedula}</p>
                       </td>
                       <td className="px-10 py-6 text-center">
@@ -254,6 +250,7 @@ const inicializar = useCallback(async () => {
                   <div className="flex justify-between items-start mb-4">
                     <div className="max-w-[70%]">
                       <h3 className="font-black uppercase text-xs leading-tight truncate">{v.nombre}</h3>
+                      {!v.activo && <p className="text-[10px] font-bold text-red-600">Inactivo</p>}
                       <p className="text-[9px] text-slate-400 font-bold">CI: {v.cedula}</p>
                     </div>
                     <p className="font-black italic text-base text-[#001F3F]">${v.puntosAcumulados.toFixed(2)}</p>

@@ -5,6 +5,7 @@ import { revalidatePath } from 'next/cache'
 import { v2 as cloudinary } from 'cloudinary'
 import crypto from 'crypto'
 import { currentUserHasPermission, getCurrentUser } from '@/lib/authorization'
+import { vendedorActivo } from '@/lib/usuario-activo'
 
 cloudinary.config({
   cloud_name: process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME,
@@ -31,7 +32,7 @@ export async function registrarEvidenciaAction(formData: FormData, campanaId: st
     if (!usuarioActual) return { error: "No se encontró la sesión del usuario." }
 
     const vendedor = await prisma.vendedor.findUnique({
-      where: { usuarioId: usuarioActual.id }
+      where: { usuarioId: usuarioActual.id, ...vendedorActivo }
     })
     if (!vendedor) return { error: "Vendedor no encontrado." }
 

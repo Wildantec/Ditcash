@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
+import { vendedorActivo } from '@/lib/usuario-activo'
 import { getCurrentUser, userHasPermission } from '@/lib/authorization'
 import { calificacionFacturacion, semanaFinalizada, validarTotalesRegularizados } from '@/lib/facturacion-pendientes'
 
@@ -11,7 +12,8 @@ export async function GET(request: Request) {
       return NextResponse.json({ success: false, error: 'Acceso denegado.' }, { status: 403 })
     }
 
-    const semanaIdTexto = new URL(request.url).searchParams.get('semanaId')
+    const filtros = new URL(request.url).searchParams
+    const semanaIdTexto = filtros.get('semanaId')
     let semanaId: number | undefined
     if (semanaIdTexto !== null) {
       semanaId = Number(semanaIdTexto)
@@ -21,7 +23,10 @@ export async function GET(request: Request) {
     }
 
     const evaluaciones = await prisma.evaluacionVendedor.findMany({
-      where: semanaId === undefined ? {} : { semanaId },
+      where: {
+        semanaId,
+        ...(filtros.get('historial') !== '1' ? { vendedor: vendedorActivo } : {})
+      },
       include: {
         vendedor: { select: { id: true, nombre: true, apellido: true } },
         semana: true,
@@ -85,12 +90,12 @@ export async function POST(request: Request) {
     if (!semanaExiste) {
       return NextResponse.json({ success: false, error: 'La semana seleccionada ya no existe.' }, { status: 404 })
     }
-    const vendedorExiste = await prisma.vendedor.findUnique({ where: { id: vendedorId }, select: { id: true, activo: true } })
-    if (!vendedorExiste || !vendedorExiste.activo) {
-      return NextResponse.json({ success: false, error: 'El vendedor seleccionado no existe o está inactivo.' }, { status: 404 })
-    }
-
     const evaluacion = await prisma.$transaction(async (transaction) => {
+      const vendedor = await transaction.vendedor.findUnique({
+        where: { id: vendedorId, ...vendedorActivo },
+        select: { id: true }
+      })
+      if (!vendedor) throw new Error('VENDEDOR_INACTIVO')
       const existente = await transaction.evaluacionVendedor.findUnique({
         where: { semanaId_vendedorId: { semanaId, vendedorId } },
         include: { pendientes: true, semana: true }
@@ -131,6 +136,9 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ success: true, data: evaluacion })
   } catch (error) {
+    if (error instanceof Error && error.message === 'VENDEDOR_INACTIVO') {
+      return NextResponse.json({ success: false, error: 'El vendedor seleccionado no existe o está inactivo.' }, { status: 404 })
+    }
     if (error instanceof Error && error.message === 'STALE_EVALUATION' || error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2034') {
       return NextResponse.json({ success: false, error: 'La evaluación cambió. Recarga la semana antes de guardar para conservar los contratos regularizados.' }, { status: 409 })
     }

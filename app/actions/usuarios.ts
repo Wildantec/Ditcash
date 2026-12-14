@@ -1,6 +1,7 @@
 'use server'
 
 import { prisma } from '@/lib/prisma'
+import { asegurarFichaVendedor } from '@/lib/ficha-vendedor'
 import { revalidatePath } from 'next/cache'
 import bcrypt from 'bcryptjs'
 import { getCurrentUser, permissionsAreWithinGrant, userHasPermission } from '@/lib/authorization'
@@ -274,6 +275,9 @@ export async function actualizarUsuarioAction(id: number, data: any) {
     if (!userHasPermission(usuarioEjecutor, 'usuarios', 'editar')) {
       return { success: false, error: 'Acceso Denegado: Tu rol no tiene permisos para EDITAR usuarios.' }
     }
+    if (data.activo !== undefined && typeof data.activo !== 'boolean') {
+      return { success: false, error: 'El estado del usuario no es válido.' }
+    }
 
     const cedulaLimpia = data.cedula ? String(data.cedula).trim() : '';
     if (cedulaLimpia) {
@@ -322,25 +326,27 @@ export async function actualizarUsuarioAction(id: number, data: any) {
       rol: rolAsignado?.nombre,
       roleId: rolAsignado?.id,
       activo: data.activo,
+      estado: data.activo === undefined ? undefined : data.activo ? 'Activo' : 'Inactivo',
       nombre: data.nombre ? data.nombre.toUpperCase() : undefined
     };
 
     if (usuarioConVendedor?.vendedor) {
       updateData.vendedor = {
         update: {
-          nombre: data.nombre ? data.nombre.toUpperCase() : undefined,
+          nombre: data.nombre && data.nombre.toUpperCase() !== usuarioConVendedor.nombre ? data.nombre.toUpperCase() : undefined,
           cedula: cedulaLimpia || undefined
         }
       };
     }
 
-    await prisma.user.update({
-      where: { id },
-      data: updateData
+    await prisma.$transaction(async tx => {
+      const actualizado = await tx.user.update({ where: { id }, data: updateData })
+      await asegurarFichaVendedor(tx, actualizado, usuarioConVendedor.cedula)
     });
 
     revalidatePath('/dashboard/admin/usuarios');
     revalidatePath('/dashboard/usuarios');
+    revalidatePath('/dashboard/facturacion');
     return { success: true };
   } catch (error: any) {
     return { success: false, error: `Error de actualización: ${error.message || 'Restricción de base de datos.'}` };

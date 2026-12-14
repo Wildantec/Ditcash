@@ -1,6 +1,7 @@
 'use server'
 
 import { prisma } from '@/lib/prisma'
+import { estaActivo } from '@/lib/usuario-activo'
 import bcrypt from 'bcryptjs'
 import { redirect } from 'next/navigation'
 import { cookies } from 'next/headers'
@@ -19,7 +20,7 @@ export async function loginAction(formData: FormData) {
       include: { role: true }
     })
 
-    if (!user || user.rol === 'CLIENTE' || !user.activo || user.estado !== 'Activo') {
+    if (!user || user.rol === 'CLIENTE' || !estaActivo(user)) {
       return { error: "Credenciales incorrectas" }
     }
 

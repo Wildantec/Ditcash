@@ -112,6 +112,7 @@ export default function FacturacionClient({ semanas: semanasIniciales, vendedore
     fechaFin: fechaLocal(new Date(hoy.getFullYear(), hoy.getMonth() + 1, 0))
   })
   const [filtroReporteVendedor, setFiltroReporteVendedor] = useState('TODOS')
+  const [incluirInactivos, setIncluirInactivos] = useState(false)
   const [vistaReporte, setVistaReporte] = useState<'semanas' | 'meses'>('semanas')
   const [metricaReporte, setMetricaReporte] = useState<'ventas' | 'calidad'>('ventas')
   const [semanasReporte, setSemanasReporte] = useState<Semana[]>([])
@@ -195,7 +196,10 @@ export default function FacturacionClient({ semanas: semanasIniciales, vendedore
     return datosReporte.filter(evaluacion => semanaIds.has(evaluacion.semanaId))
   }, [datosReporte, semanasReporte])
 
-  const vendedoresReporte = vendedores.filter(vendedor =>
+  const opcionesVendedoresReporte = incluirInactivos
+    ? Array.from(new Map([...vendedores, ...evaluacionesReporte.map(evaluacion => evaluacion.vendedor)].map(vendedor => [vendedor.id, vendedor])).values())
+    : vendedores
+  const vendedoresReporte = opcionesVendedoresReporte.filter(vendedor =>
     filtroReporteVendedor === 'TODOS' || vendedor.id === Number(filtroReporteVendedor)
   )
 
@@ -261,7 +265,7 @@ export default function FacturacionClient({ semanas: semanasIniciales, vendedore
         return
       }
 
-      const response = await fetch('/api/facturacion/evaluaciones', { cache: 'no-store' })
+      const response = await fetch(incluirInactivos ? '/api/facturacion/evaluaciones?historial=1' : '/api/facturacion/evaluaciones', { cache: 'no-store' })
       const result = await response.json()
       if (!response.ok || !result.success) throw new Error(result.error || 'No se pudo generar el reporte.')
       setDatosReporte(result.data as Evaluacion[])
@@ -381,7 +385,7 @@ export default function FacturacionClient({ semanas: semanasIniciales, vendedore
           </div>
         )}
 
-        {activeTab === 'pendientes' && <ListadoPendientesFacturacion puedeEditar={puedeEditar} actualizar={recibirEvaluacionActualizada} />}
+        {activeTab === 'pendientes' && <ListadoPendientesFacturacion puedeEditar={puedeEditar} vendedoresActivos={vendedores} actualizar={recibirEvaluacionActualizada} />}
 
         {activeTab === 'evaluacion' && (
           <>
@@ -423,7 +427,7 @@ export default function FacturacionClient({ semanas: semanasIniciales, vendedore
                     <span className="mb-1.5 block text-[9px] font-black uppercase tracking-widest text-slate-500">Vendedor</span>
                     <select value={filtroReporteVendedor} onChange={event => setFiltroReporteVendedor(event.target.value)} className="w-full rounded-xl border border-slate-200 bg-white p-3 text-xs font-bold text-[#001F3F] outline-none focus:border-[#FFB800]">
                       <option value="TODOS">Todos los vendedores</option>
-                      {vendedores.map(vendedor => <option key={vendedor.id} value={vendedor.id}>{nombreVendedor(vendedor)}</option>)}
+                      {opcionesVendedoresReporte.map(vendedor => <option key={vendedor.id} value={vendedor.id}>{nombreVendedor(vendedor)}{!vendedores.some(activo => activo.id === vendedor.id) && ' (inactivo)'}</option>)}
                     </select>
                   </label>
                   <label className="block">
@@ -440,6 +444,15 @@ export default function FacturacionClient({ semanas: semanasIniciales, vendedore
                       <option value="semanas">Semanas</option>
                       <option value="meses">Meses</option>
                     </select>
+                  </label>
+                  <label className="flex items-center gap-2 self-end rounded-xl p-3 text-xs font-bold">
+                    <input type="checkbox" checked={incluirInactivos} disabled={generandoReporte} onChange={event => {
+                      setIncluirInactivos(event.target.checked)
+                      setFiltroReporteVendedor('TODOS')
+                      setSemanasReporte([])
+                      setDatosReporte([])
+                    }} />
+                    Incluir historial de inactivos
                   </label>
                   <button type="button" onClick={() => void generarReporte()} disabled={generandoReporte} className="inline-flex items-center justify-center gap-2 self-end rounded-xl bg-[#001F3F] px-4 py-3 text-[10px] font-black uppercase tracking-widest text-[#FFB800] shadow-lg transition hover:bg-[#003263] disabled:opacity-50">
                     {generandoReporte ? <LoaderCircle size={15} className="animate-spin" /> : <BarChart3 size={15} />}

@@ -4,6 +4,7 @@ import { prisma } from '@/lib/prisma'
 import { v2 as cloudinary } from 'cloudinary'
 import { revalidatePath } from 'next/cache'
 import { currentUserHasPermission, getCurrentUser } from '@/lib/authorization'
+import { estaActivo } from '@/lib/usuario-activo'
 
 cloudinary.config({
   cloud_name: process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME,
@@ -67,15 +68,17 @@ export async function getVendedoresRanking() {
 
     const vendedoresRaw = await prisma.vendedor.findMany({
       include: {
-        evidencias: true 
+        evidencias: true,
+        usuario: { select: { activo: true, estado: true } }
       }
     })
 
-    const vendedoresProcesados = vendedoresRaw.map((v: any) => {
+    const vendedoresProcesados = vendedoresRaw.map(({ usuario, ...v }) => {
       const saldoDisponibleReal = Number(v.puntosAcumulados || 0) - Number(v.saldoGastado || 0);
       
       return {
         ...v,
+        activo: v.activo && (!usuario || estaActivo(usuario)),
         puntosAcumulados: saldoDisponibleReal,
         saldoGastado: Number(v.saldoGastado),
         evidencias: v.evidencias 

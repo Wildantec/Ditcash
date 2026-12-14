@@ -6,11 +6,15 @@ import { ShieldCheck, Briefcase, Users, Eye, Pencil, Trash2, X } from 'lucide-re
 import Swal from 'sweetalert2'
 import { eliminarUsuarioAction } from '@/app/actions/usuarios'
 import { tienePermiso } from '@/lib/permisos'
+import { estaActivo } from '@/lib/usuario-activo'
+
+const USUARIOS_POR_PAGINA = 20
 
 interface ListaUsuariosProps {
   usuarios: any[]
   usuarioSesion?: any
   onVerDetalle?: (user: any) => void
+  onEliminar?: (id: number) => void
 }
 
 interface UsuarioDetalle {
@@ -24,13 +28,26 @@ interface UsuarioDetalle {
   username?: string | null
   role?: { nombre: string } | null
   rol?: string | null
-  activo?: boolean
+  activo: boolean
+  estado: string
   createdAt?: Date | string | null
 }
 
-export default function ListaUsuarios({ usuarios, usuarioSesion, onVerDetalle }: ListaUsuariosProps) {
+export default function ListaUsuarios({ usuarios, usuarioSesion, onVerDetalle, onEliminar }: ListaUsuariosProps) {
   const router = useRouter()
   const [usuarioDetalle, setUsuarioDetalle] = useState<UsuarioDetalle | null>(null)
+  const [busqueda, setBusqueda] = useState('')
+  const [estado, setEstado] = useState('todos')
+  const [pagina, setPagina] = useState(1)
+  const termino = busqueda.trim().toLowerCase()
+  const filtrados = usuarios.filter(usuario =>
+    (estado === 'todos' || estaActivo(usuario) === (estado === 'activos')) &&
+    [usuario.nombre, usuario.vendedor?.nombre, usuario.cedula, usuario.username]
+      .some(valor => valor?.toLowerCase().includes(termino))
+  )
+  const totalPaginas = Math.max(1, Math.ceil(filtrados.length / USUARIOS_POR_PAGINA))
+  const paginaActual = Math.min(pagina, totalPaginas)
+  const inicio = (paginaActual - 1) * USUARIOS_POR_PAGINA
 
   const permisosSesion = usuarioSesion?.role?.permisos || usuarioSesion?.permisos || []
   const rolNombreSesion = usuarioSesion?.role?.nombre || usuarioSesion?.rol || ''
@@ -66,7 +83,8 @@ export default function ListaUsuarios({ usuarios, usuarioSesion, onVerDetalle }:
             icon: 'success',
             confirmButtonColor: '#001F3F'
           })
-          router.refresh()
+          if (onEliminar) onEliminar(id)
+          else router.refresh()
         } else {
           Swal.fire({
             title: '<span style="font-size:16px; font-weight:bold; text-transform:uppercase; color:#001F3F;">ERROR</span>',
@@ -103,9 +121,17 @@ export default function ListaUsuarios({ usuarios, usuarioSesion, onVerDetalle }:
 
   return (
     <div className="bg-white rounded-[2rem] shadow-xl border border-slate-100 overflow-hidden text-[#001F3F]">
-      {usuarios.length === 0 ? (
+      <div className="flex flex-wrap gap-3 p-4">
+        <input type="search" aria-label="Buscar usuarios" placeholder="Buscar por nombre, cédula o usuario" value={busqueda} onChange={event => { setBusqueda(event.target.value); setPagina(1) }} className="min-w-0 flex-1 rounded-lg border p-2 text-sm" />
+        <select aria-label="Estado del usuario" value={estado} onChange={event => { setEstado(event.target.value); setPagina(1) }} className="rounded-lg border p-2 text-sm">
+          <option value="todos">Todos los estados</option>
+          <option value="activos">Activos</option>
+          <option value="inactivos">Inactivos</option>
+        </select>
+      </div>
+      {filtrados.length === 0 ? (
         <div className="p-20 text-center text-slate-300 font-bold text-[10px] uppercase tracking-widest italic bg-slate-50/50">
-          No hay usuarios registrados en la base de datos de Ditcash.
+          {usuarios.length ? 'No hay usuarios que coincidan con los filtros.' : 'No hay usuarios registrados.'}
         </div>
       ) : (
         <div className="overflow-x-auto">
@@ -120,9 +146,9 @@ export default function ListaUsuarios({ usuarios, usuarioSesion, onVerDetalle }:
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 bg-white">
-              {usuarios.map((user) => {
+              {filtrados.slice(inicio, inicio + USUARIOS_POR_PAGINA).map((user) => {
                 const nombreRol = obtenerNombreRol(user)
-                const estaActivo = user.activo ?? true
+                const activo = estaActivo(user)
 
                 return (
                   <tr key={user.id} className="group hover:bg-slate-50/80 transition-colors">
@@ -154,9 +180,9 @@ export default function ListaUsuarios({ usuarios, usuarioSesion, onVerDetalle }:
 
                     {/* Estado */}
                     <td className="px-6 py-5 text-center">
-                      <span className={`inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider ${estaActivo ? 'text-emerald-500' : 'text-red-400'}`}>
-                        <span className={`w-2 h-2 rounded-full ${estaActivo ? 'bg-emerald-500' : 'bg-red-400'}`} />
-                        {estaActivo ? 'ACTIVO' : 'INACTIVO'}
+                      <span className={`inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider ${activo ? 'text-emerald-500' : 'text-red-400'}`}>
+                        <span className={`w-2 h-2 rounded-full ${activo ? 'bg-emerald-500' : 'bg-red-400'}`} />
+                        {activo ? 'ACTIVO' : 'INACTIVO'}
                       </span>
                     </td>
 
@@ -207,6 +233,13 @@ export default function ListaUsuarios({ usuarios, usuarioSesion, onVerDetalle }:
           </table>
         </div>
       )}
+      {filtrados.length > 0 && <nav aria-label="Paginación de usuarios" className="flex flex-wrap items-center justify-between gap-3 border-t p-4 text-sm">
+        <span aria-live="polite">{inicio + 1}–{Math.min(inicio + USUARIOS_POR_PAGINA, filtrados.length)} de {filtrados.length} usuarios</span>
+        <div className="flex items-center gap-2">
+          <button type="button" disabled={paginaActual === 1} onClick={() => setPagina(paginaActual - 1)} className="rounded-lg border px-3 py-2 disabled:opacity-50">Anterior</button>
+          <button type="button" disabled={paginaActual === totalPaginas} onClick={() => setPagina(paginaActual + 1)} className="rounded-lg border px-3 py-2 disabled:opacity-50">Siguiente</button>
+        </div>
+      </nav>}
       {usuarioDetalle && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm"
@@ -249,8 +282,8 @@ export default function ListaUsuarios({ usuarios, usuarioSesion, onVerDetalle }:
               </div>
               <div>
                 <dt className="text-[10px] font-black uppercase tracking-widest text-slate-400">Estado</dt>
-                <dd className={`mt-1 text-sm font-bold uppercase ${usuarioDetalle.activo ? 'text-emerald-600' : 'text-red-500'}`}>
-                  {usuarioDetalle.activo ? 'Activo' : 'Inactivo'}
+                <dd className={`mt-1 text-sm font-bold uppercase ${estaActivo(usuarioDetalle) ? 'text-emerald-600' : 'text-red-500'}`}>
+                  {estaActivo(usuarioDetalle) ? 'Activo' : 'Inactivo'}
                 </dd>
               </div>
               <div>

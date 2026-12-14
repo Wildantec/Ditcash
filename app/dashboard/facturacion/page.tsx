@@ -1,5 +1,6 @@
 import { redirect } from 'next/navigation'
 import { prisma } from '@/lib/prisma'
+import { vendedorActivo } from '@/lib/usuario-activo'
 import { getCurrentUser, userHasPermission } from '@/lib/authorization'
 import FacturacionClient from '@/components/facturacion/FacturacionClient'
 
@@ -13,7 +14,7 @@ export default async function FacturacionPage() {
   const [semanas, vendedores] = await Promise.all([
     prisma.semanaComercial.findMany({ orderBy: { fechaInicio: 'desc' } }),
     prisma.vendedor.findMany({
-      where: { activo: true },
+      where: vendedorActivo,
       select: { id: true, nombre: true, apellido: true },
       orderBy: [{ nombre: 'asc' }, { apellido: 'asc' }]
     })

@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import { getUsuarioByIdAction, actualizarUsuarioAction } from '@/app/actions/usuarios'
+import { estaActivo } from '@/lib/usuario-activo'
 import { obtenerRolesParaAsignacionAction } from '@/app/actions/roles'
 import { IdCard, ShieldCheck, User, ChevronDown, Loader2 } from 'lucide-react'
 import Swal from 'sweetalert2'
@@ -23,6 +24,7 @@ export default function EditarUsuarioForm({ usuarioId, onFormSuccess }: EditarUs
 
   const [rolesBD, setRolesBD] = useState<any[]>([])
   const [rolSeleccionado, setRolSeleccionado] = useState<any | null>(null)
+  const [rolInicialId, setRolInicialId] = useState<number | undefined>()
   
   const [loading, setLoading] = useState(true)
   const [guardando, setGuardando] = useState(false)
@@ -53,16 +55,13 @@ export default function EditarUsuarioForm({ usuarioId, onFormSuccess }: EditarUs
 
         if (u) {
           setFormData({
-            nombre: u.vendedor?.nombre || u.nombre || '',
+            nombre: u.nombre || u.vendedor?.nombre || '',
             cedula: u.cedula || '',
-            activo: u.activo
+            activo: estaActivo(u)
           })
           const rolEncontrado = listaRoles.find(r => r.id === u.roleId || r.nombre === u.rol)
-          if (rolEncontrado) {
-            setRolSeleccionado(rolEncontrado)
-          } else if (listaRoles.length > 0) {
-            setRolSeleccionado(listaRoles[0])
-          }
+          setRolInicialId(rolEncontrado?.id ?? u.roleId ?? undefined)
+          setRolSeleccionado(rolEncontrado ?? u.role ?? { id: u.roleId, nombre: u.rol })
         }
       } catch (err) {
         console.error('Error cargando usuario o roles:', err)
@@ -87,19 +86,13 @@ export default function EditarUsuarioForm({ usuarioId, onFormSuccess }: EditarUs
       return
     }
 
-    if (!rolSeleccionado) {
-      Swal.fire('Atención', 'Debes seleccionar un rol para el usuario.', 'warning')
-      return
-    }
-
     setGuardando(true)
 
     const payload = {
       nombre: formData.nombre.trim(),
       cedula: cedulaLimpia,
       activo: formData.activo,
-      rol: rolSeleccionado.nombre,
-      roleId: rolSeleccionado.id
+      roleId: rolSeleccionado?.id && rolSeleccionado.id !== rolInicialId ? rolSeleccionado.id : undefined
     }
 
     const res = await actualizarUsuarioAction(usuarioId, payload)
