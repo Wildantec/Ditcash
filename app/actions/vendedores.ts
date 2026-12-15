@@ -67,6 +67,7 @@ export async function getVendedoresRanking() {
     if (!autorizado) return []
 
     const vendedoresRaw = await prisma.vendedor.findMany({
+      where: { usuario: { isNot: null } },
       include: {
         evidencias: true,
         usuario: { select: { activo: true, estado: true } }

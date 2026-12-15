@@ -13,7 +13,11 @@ export async function asegurarFichaVendedor(
   if (existente) {
     const vinculadas = await tx.vendedor.updateMany({
       where: { id: existente.id, usuarioId: null },
-      data: { usuarioId: usuario.id, cedula: usuario.cedula }
+      data: {
+        usuarioId: usuario.id,
+        cedula: usuario.cedula,
+        ...(usuario.nombre?.trim() ? { nombre: usuario.nombre.trim(), apellido: null } : {})
+      }
     })
     if (!vinculadas.count) throw new Error('La ficha de vendedor ya pertenece a otra cuenta.')
     return
@@ -21,8 +25,7 @@ export async function asegurarFichaVendedor(
 
   if (usuario.rol.trim().toUpperCase() !== 'VENDEDOR') return
 
-  const [nombre = 'VENDEDOR', ...apellidos] = usuario.nombre?.trim().toUpperCase().split(/\s+/) || []
   await tx.vendedor.create({
-    data: { usuarioId: usuario.id, cedula: usuario.cedula, nombre: nombre || 'VENDEDOR', apellido: apellidos.join(' ') || null }
+    data: { usuarioId: usuario.id, cedula: usuario.cedula, nombre: usuario.nombre?.trim() || 'VENDEDOR' }
   })
 }

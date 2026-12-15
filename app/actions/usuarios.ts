@@ -22,55 +22,6 @@ export async function getCurrentUserAccessAction() {
   }
 }
 
-async function obtenerTokenAraujo(): Promise<string | null> {
-  try {
-    const apiUrl = process.env.API_CONTABLE_URL || "https://grupoaraujos.cloud";
-    const email = process.env.API_CONTABLE_EMAIL || "soporte@disar-ec.com";
-    const password = process.env.API_CONTABLE_PASSWORD || "admin123";
-
-    const res = await fetch(`${apiUrl}/api/auth/login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, password }),
-      next: { revalidate: 0 }
-    });
-
-    if (!res.ok) return null;
-    const datos = await res.json();
-    return datos.token || datos.accessToken || null;
-  } catch (error) {
-    return null;
-  }
-}
-
-async function verificarVendedorEnAraujo(cedula: string, token: string): Promise<{ existe: boolean; nombre?: string; apellido?: string }> {
-  try {
-    const apiUrl = process.env.API_CONTABLE_URL || "https://grupoaraujos.cloud";
-    const res = await fetch(`${apiUrl}/api/vendedores/verificar/${cedula}`, {
-      method: 'GET',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${token}`
-      },
-      next: { revalidate: 0 }
-    });
-
-    if (!res.ok) return { existe: false };
-    const datos = await res.json();
-    if (datos && (datos.existe || datos.id)) {
-      return {
-        existe: true,
-        nombre: datos.nombre || 'VENDEDOR',
-        apellido: datos.apellido || 'ARAUJO'
-      };
-    }
-
-    return { existe: false };
-  } catch (error) {
-    return { existe: false };
-  }
-}
-
 export async function crearUsuarioAction(data: {
   username: string
   cedula: string
@@ -123,24 +74,8 @@ export async function crearUsuarioAction(data: {
     }
 
     const rolNombre = rolAsignado.nombre
-    if (rolNombre === 'VENDEDOR') {
-      const tokenAraujo = await obtenerTokenAraujo();
-      if (!tokenAraujo) {
-        return { success: false, error: 'Servicio Contable Araujo no disponible temporalmente. Intente más tarde.' };
-      }
-
-      const validacionAraujo = await verificarVendedorEnAraujo(cedulaLimpia, tokenAraujo);
-      
-      if (!validacionAraujo.existe) {
-        return { 
-          success: false, 
-          error: `RECHAZADO: La cédula ${cedulaLimpia} no existe como vendedor activo en el Sistema Contable Araujo.` 
-        };
-      }
-      if (validacionAraujo.nombre) {
-        data.nombreCompleto = `${validacionAraujo.nombre} ${validacionAraujo.apellido || ''}`.trim().toUpperCase();
-      }
-    }
+    const nombreCompleto = data.nombreCompleto.trim()
+    if (!nombreCompleto) return { success: false, error: 'Ingresa el nombre completo.' }
 
     await prisma.$transaction(async (tx) => {
       const passwordHash = await bcrypt.hash(data.password, 12)
@@ -149,7 +84,7 @@ export async function crearUsuarioAction(data: {
           username: usernameLimpio,
           cedula: cedulaLimpia,
           password: passwordHash,
-          nombre: data.nombreCompleto.toUpperCase(),
+          nombre: nombreCompleto,
           rol: rolNombre,
           roleId: rolAsignado.id,
           estado: 'Activo',
@@ -157,27 +92,13 @@ export async function crearUsuarioAction(data: {
         }
       })
 
-      if (rolNombre === 'VENDEDOR') {
-        const partesNombre = data.nombreCompleto.split(' ')
-        const primerNombre = partesNombre[0] || 'VENDEDOR'
-        const primerApellido = partesNombre.slice(1).join(' ') || 'ARAUJO'
-
-        await tx.vendedor.create({
-          data: {
-            cedula: cedulaLimpia,
-            nombre: primerNombre.toUpperCase(),
-            apellido: primerApellido.toUpperCase(),
-            puntosAcumulados: 0.00,
-            saldoGastado: 0.00,
-            activo: true,
-            usuarioId: nuevoUsuario.id
-          }
-        })
-      }
+      if (rolNombre.trim().toUpperCase() === 'VENDEDOR') await asegurarFichaVendedor(tx, nuevoUsuario)
     })
 
     revalidatePath('/dashboard/admin/usuarios');
     revalidatePath('/dashboard/usuarios');
+    revalidatePath('/dashboard/vendedores');
+    revalidatePath('/dashboard/facturacion');
     return { success: true };
   } catch (error: any) {
     return { success: false, error: `Error en el servidor: ${error.message}` };
@@ -321,19 +242,22 @@ export async function actualizarUsuarioAction(id: number, data: any) {
     if (data.roleId === null) {
       return { success: false, error: 'El usuario debe tener un rol asignado.' }
     }
+    const nombre = data.nombre?.trim() || undefined
+    const cambioNombre = nombre !== undefined && nombre !== usuarioConVendedor.nombre
     const updateData: any = {
       cedula: cedulaLimpia || undefined,
       rol: rolAsignado?.nombre,
       roleId: rolAsignado?.id,
       activo: data.activo,
       estado: data.activo === undefined ? undefined : data.activo ? 'Activo' : 'Inactivo',
-      nombre: data.nombre ? data.nombre.toUpperCase() : undefined
+      nombre
     };
 
     if (usuarioConVendedor?.vendedor) {
       updateData.vendedor = {
         update: {
-          nombre: data.nombre && data.nombre.toUpperCase() !== usuarioConVendedor.nombre ? data.nombre.toUpperCase() : undefined,
+          nombre: cambioNombre ? nombre : undefined,
+          apellido: cambioNombre ? null : undefined,
           cedula: cedulaLimpia || undefined
         }
       };

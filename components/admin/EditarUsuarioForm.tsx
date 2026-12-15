@@ -4,6 +4,7 @@ import { useState, useEffect, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import { getUsuarioByIdAction, actualizarUsuarioAction } from '@/app/actions/usuarios'
 import { estaActivo } from '@/lib/usuario-activo'
+import { nombreVendedor } from '@/lib/nombre-vendedor'
 import { obtenerRolesParaAsignacionAction } from '@/app/actions/roles'
 import { IdCard, ShieldCheck, User, ChevronDown, Loader2 } from 'lucide-react'
 import Swal from 'sweetalert2'
@@ -55,7 +56,7 @@ export default function EditarUsuarioForm({ usuarioId, onFormSuccess }: EditarUs
 
         if (u) {
           setFormData({
-            nombre: u.nombre || u.vendedor?.nombre || '',
+            nombre: u.nombre || (u.vendedor && nombreVendedor(u.vendedor)) || '',
             cedula: u.cedula || '',
             activo: estaActivo(u)
           })

@@ -1,4 +1,5 @@
 import { prisma } from '@/lib/prisma'
+import { asegurarFichaVendedor } from '@/lib/ficha-vendedor'
 import { NextResponse } from 'next/server'
 import bcrypt from 'bcryptjs'
 import { currentUserHasPermission, getCurrentUser, permissionsAreWithinGrant } from '@/lib/authorization'
@@ -44,7 +45,7 @@ export async function POST(req: Request) {
 
     const hashedPassword = await bcrypt.hash(password, 10)
 
-    const result = await prisma.$transaction(async (tx: any) => {
+    const result = await prisma.$transaction(async tx => {
       const newUser = await tx.user.create({
         data: {
           username: cedula,
@@ -56,16 +57,7 @@ export async function POST(req: Request) {
         },
       })
 
-      if (rolAsignado.nombre === 'VENDEDOR') {
-        await tx.vendedor.create({
-          data: {
-            cedula,
-            nombre,
-            puntosAcumulados: 0,
-            usuarioId: newUser.id,
-          },
-        })
-      }
+      if (rolAsignado.nombre.trim().toUpperCase() === 'VENDEDOR') await asegurarFichaVendedor(tx, newUser)
       return newUser
     })
 

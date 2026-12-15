@@ -1,6 +1,8 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
+import { useRouter } from 'next/navigation'
+import { nombreVendedor } from '@/lib/nombre-vendedor'
 import PendientesFacturacion, { ListadoPendientesFacturacion, type Pendiente } from './PendientesFacturacion'
 import { calificacionFacturacion } from '@/lib/facturacion-pendientes'
 import {
@@ -75,10 +77,6 @@ function mostrarFecha(value: string) {
   })
 }
 
-function nombreVendedor(vendedor: Vendedor) {
-  return `${vendedor.nombre} ${vendedor.apellido || ''}`.trim()
-}
-
 function fechaLocal(date: Date) {
   const year = date.getFullYear()
   const month = String(date.getMonth() + 1).padStart(2, '0')
@@ -92,6 +90,7 @@ function formatoFecha(fecha: string) {
 }
 
 export default function FacturacionClient({ semanas: semanasIniciales, vendedores, puedeCrear, puedeEditar }: Props) {
+  const router = useRouter()
   const hoy = new Date()
   const [activeTab, setActiveTab] = useState<'evaluacion' | 'reportes' | 'pendientes'>('evaluacion')
   const [semanas, setSemanas] = useState(semanasIniciales)
@@ -579,7 +578,7 @@ export default function FacturacionClient({ semanas: semanasIniciales, vendedore
                 <ClipboardCheck size={17} className="text-[#D99A00]" /> Evaluaciones por vendedor
               </h2>
               <span className="rounded-full bg-slate-100 px-3 py-1 text-[10px] font-black uppercase tracking-wider text-slate-500">{vendedores.length} vendedores</span>
-              <button type="button" onClick={() => setRecarga(valor => valor + 1)} className="rounded-lg border px-3 py-2 text-xs font-bold">Recargar semana</button>
+              <button type="button" onClick={() => { router.refresh(); setRecarga(valor => valor + 1) }} className="rounded-lg border px-3 py-2 text-xs font-bold">Recargar semana</button>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full min-w-[1120px] border-collapse text-left">
@@ -607,7 +606,7 @@ export default function FacturacionClient({ semanas: semanasIniciales, vendedore
                     return (
                       <tr key={vendedor.id} className="align-top transition hover:bg-amber-50/30">
                         <td className="px-4 py-4">
-                          <div className="min-w-36 font-black text-xs uppercase text-[#001F3F]">{nombreVendedor(vendedor)}</div>
+                          <div className="min-w-36 font-black text-xs text-[#001F3F]">{nombreVendedor(vendedor)}</div>
                           <div className="mt-1 text-[9px] font-bold uppercase tracking-wider text-slate-400">{existente ? 'Evaluado' : 'Pendiente'}</div>
                           {existente && <button type="button" disabled={Boolean(hayCambios) || guardandoId === vendedor.id} title={hayCambios ? 'Guarda los cambios antes de abrir los pendientes.' : 'Ver contratos pendientes de sumar'} onClick={() => setPendientesVendedorId(vendedor.id)} className="mt-2 block rounded-lg bg-amber-50 px-2 py-2 text-left text-[10px] font-bold text-amber-900 disabled:opacity-50">{abiertos.length ? `Por sumar: ${abiertos.reduce((s, p) => s + p.cantidad, 0)} contratos · $${abiertos.reduce((s, p) => s + Number(p.valor), 0).toFixed(2)}` : 'Ver / registrar pendientes'}</button>}
                           {hayCambios && <p className="mt-1 text-[9px] text-slate-500">Guarda para gestionar pendientes.</p>}

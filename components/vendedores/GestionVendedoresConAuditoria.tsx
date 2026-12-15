@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react'
 import { getVendedoresRanking } from '@/app/actions/vendedores'
+import { nombreVendedor } from '@/lib/nombre-vendedor'
 import { getEvidenciasByVendedor, revisarEvidenciaAction, eliminarEvidenciaAction } from '@/app/actions/evidencias'
 import Swal from 'sweetalert2'
 import { Search, ArrowLeft, Trash2, Check, X, ShieldAlert } from 'lucide-react'
@@ -209,8 +210,8 @@ const inicializar = useCallback(async () => {
                   const tienePendientes = pendientes.length > 0;
                   return (
                     <tr key={v.id} className="group hover:bg-slate-50 transition-colors">
-                      <td className="px-10 py-6 font-black uppercase text-[13px]">
-                        {v.nombre}
+                      <td className="px-10 py-6 font-black text-[13px]">
+                        {nombreVendedor(v)}
                         {!v.activo && <span className="ml-2 text-[10px] text-red-600">Inactivo</span>}
                         <p className="text-[9px] text-slate-300 font-bold normal-case italic">CI: {v.cedula}</p>
                       </td>
@@ -249,7 +250,7 @@ const inicializar = useCallback(async () => {
                 <div key={v.id} className="bg-white p-5 rounded-[2rem] shadow-md border border-slate-100">
                   <div className="flex justify-between items-start mb-4">
                     <div className="max-w-[70%]">
-                      <h3 className="font-black uppercase text-xs leading-tight truncate">{v.nombre}</h3>
+                      <h3 className="font-black text-xs leading-tight truncate">{nombreVendedor(v)}</h3>
                       {!v.activo && <p className="text-[10px] font-bold text-red-600">Inactivo</p>}
                       <p className="text-[9px] text-slate-400 font-bold">CI: {v.cedula}</p>
                     </div>
@@ -288,7 +289,7 @@ const inicializar = useCallback(async () => {
                  >
                    <ArrowLeft size={16} strokeWidth={2.5} />
                  </button>
-                 <h2 className="text-base md:text-xl font-black uppercase italic tracking-tighter truncate">{vendedorSeleccionado.nombre}</h2>
+                 <h2 className="text-base md:text-xl font-black italic tracking-tighter truncate">{nombreVendedor(vendedorSeleccionado)}</h2>
               </div>
               <div className="bg-slate-50 px-6 py-2 rounded-2xl border border-slate-100 w-full md:w-auto flex justify-between md:flex-col items-center md:items-end">
                  <p className="text-xl font-black text-[#FFB800] italic leading-none">${vendedorSeleccionado.puntosAcumulados.toFixed(2)}</p>

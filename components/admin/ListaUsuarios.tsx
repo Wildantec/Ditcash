@@ -7,6 +7,7 @@ import Swal from 'sweetalert2'
 import { eliminarUsuarioAction } from '@/app/actions/usuarios'
 import { tienePermiso } from '@/lib/permisos'
 import { estaActivo } from '@/lib/usuario-activo'
+import { nombreVendedor } from '@/lib/nombre-vendedor'
 
 const USUARIOS_POR_PAGINA = 20
 
@@ -20,6 +21,7 @@ interface ListaUsuariosProps {
 interface UsuarioDetalle {
   vendedor?: {
     nombre?: string | null
+    apellido?: string | null
     puntosAcumulados?: number | null
     saldoGastado?: number | null
   } | null
@@ -42,7 +44,7 @@ export default function ListaUsuarios({ usuarios, usuarioSesion, onVerDetalle, o
   const termino = busqueda.trim().toLowerCase()
   const filtrados = usuarios.filter(usuario =>
     (estado === 'todos' || estaActivo(usuario) === (estado === 'activos')) &&
-    [usuario.nombre, usuario.vendedor?.nombre, usuario.cedula, usuario.username]
+    [usuario.nombre, usuario.vendedor && nombreVendedor(usuario.vendedor), usuario.cedula, usuario.username]
       .some(valor => valor?.toLowerCase().includes(termino))
   )
   const totalPaginas = Math.max(1, Math.ceil(filtrados.length / USUARIOS_POR_PAGINA))
@@ -158,8 +160,8 @@ export default function ListaUsuarios({ usuarios, usuarioSesion, onVerDetalle, o
                         <div className="w-10 h-10 bg-slate-100/80 rounded-xl flex items-center justify-center shadow-inner group-hover:bg-[#FFB800] group-hover:text-[#001F3F] transition-all text-[#001F3F]">
                           {renderIconoRol(user)}
                         </div>
-                        <p className="text-xs font-black uppercase tracking-tight text-[#001F3F]">
-                          {user.vendedor?.nombre || user.nombre || 'SIN NOMBRE'}
+                        <p className="text-xs font-black tracking-tight text-[#001F3F]">
+                          {user.nombre || (user.vendedor && nombreVendedor(user.vendedor)) || 'SIN NOMBRE'}
                         </p>
                       </div>
                     </td>
@@ -217,7 +219,7 @@ export default function ListaUsuarios({ usuarios, usuarioSesion, onVerDetalle, o
                         {/* Icono Eliminar */}
                         {puedeEliminar && (
                           <button
-                            onClick={() => handleEliminar(user.id, user.vendedor?.nombre || user.nombre || 'Usuario')}
+                            onClick={() => handleEliminar(user.id, user.nombre || (user.vendedor && nombreVendedor(user.vendedor)) || 'Usuario')}
                             className="p-2 text-red-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
                             title="Eliminar Usuario"
                           >
@@ -266,7 +268,7 @@ export default function ListaUsuarios({ usuarios, usuarioSesion, onVerDetalle, o
             <dl className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
                 <dt className="text-[10px] font-black uppercase tracking-widest text-slate-400">Nombre</dt>
-                <dd className="mt-1 text-sm font-bold uppercase">{usuarioDetalle.vendedor?.nombre || usuarioDetalle.nombre || 'Sin nombre'}</dd>
+                <dd className="mt-1 text-sm font-bold">{usuarioDetalle.nombre || (usuarioDetalle.vendedor && nombreVendedor(usuarioDetalle.vendedor)) || 'Sin nombre'}</dd>
               </div>
               <div>
                 <dt className="text-[10px] font-black uppercase tracking-widest text-slate-400">Cédula</dt>
