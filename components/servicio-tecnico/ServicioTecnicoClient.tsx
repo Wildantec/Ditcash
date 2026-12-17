@@ -1,7 +1,8 @@
 "use client";
 
+import { RegistroEmpresa, ReporteEmpresa, type Gasto } from "./GastosEmpresa";
 import { useState, useEffect, useCallback } from "react";
-import { FileText, CheckCircle, Trash2, Edit2, FileSpreadsheet, DollarSign, Target, Activity, BarChart3, Plus, LayoutDashboard, Settings } from "lucide-react";
+import { FileText, CheckCircle, Trash2, Edit2, FileSpreadsheet, DollarSign, Target, Activity, BarChart3, Plus, LayoutDashboard, Settings, Building2 } from "lucide-react";
 
 type Mes = { id: number; mesAnio: string; presupuesto: number; estado: string };
 type Equipo = { id: number; nombre: string; habilitado: boolean };
@@ -26,7 +27,7 @@ export default function ServicioTecnicoClient({ puedeCrear, puedeEditar, puedeEl
   const [mensaje, setMensaje] = useState({ texto: "", tipo: "" });
 
   // --- CONTROL DE PESTAÑAS Y FILTROS ---
-  const [tabActiva, setTabActiva] = useState<"REGISTRO" | "REPORTES">("REGISTRO");
+  const [tabActiva, setTabActiva] = useState<"REGISTRO" | "EMPRESA" | "REPORTES">("REGISTRO");
   const [fechaDesde, setFechaDesde] = useState<string>(
     new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString().split('T')[0]
   );
@@ -55,6 +56,11 @@ export default function ServicioTecnicoClient({ puedeCrear, puedeEditar, puedeEl
   const [mostrarModalEquipo, setMostrarModalEquipo] = useState(false);
   const [nuevoEquipo, setNuevoEquipo] = useState("");
   const [equipoEditando, setEquipoEditando] = useState<number | null>(null);
+  const [gastosEmpresa, setGastosEmpresa] = useState<Gasto[]>([]);
+  const [reporteEmpresa, setReporteEmpresa] = useState(false);
+  const [cargandoEmpresa, setCargandoEmpresa] = useState(true);
+  const [errorEmpresa, setErrorEmpresa] = useState("");
+  const [errorOperativo, setErrorOperativo] = useState(false);
   const [mesFiltro, setMesFiltro] = useState("");
   const [mesSeleccionado, setMesSeleccionado] = useState("");
 
@@ -80,6 +86,7 @@ export default function ServicioTecnicoClient({ puedeCrear, puedeEditar, puedeEl
       if (dataE.success) setEquipos(dataE.data); else mostrarMensaje(dataE.error, "error");
 
       const dataR = await solicitarServicioTecnico("/api/servicio-tecnico/reparaciones");
+      setErrorOperativo(!dataR.success);
       if (dataR.success) setReparaciones(dataR.data); else mostrarMensaje(dataR.error, "error");
     } catch (error) {
       console.error("Error cargando datos:", error); mostrarMensaje("No se pudieron cargar los datos de servicio técnico", "error");
@@ -88,11 +95,36 @@ export default function ServicioTecnicoClient({ puedeCrear, puedeEditar, puedeEl
 
   useEffect(() => { void Promise.resolve().then(cargarDatos); }, [cargarDatos]);
 
+  const cargarEmpresa = useCallback(async () => {
+    const resultado = await solicitarServicioTecnico("/api/servicio-tecnico/gastos-empresa", { cache: "no-store" });
+    if (resultado.success) setGastosEmpresa(resultado.data);
+    setErrorEmpresa(resultado.success ? "" : (resultado.error || "No se pudieron cargar los gastos."));
+    setCargandoEmpresa(false);
+  }, []);
+  useEffect(() => { void Promise.resolve().then(cargarEmpresa); }, [cargarEmpresa]);
+
+  async function guardarGasto(metodo: 'POST' | 'PATCH' | 'DELETE', id: number | null, datos?: object) {
+    const url = "/api/servicio-tecnico/gastos-empresa";
+    const resultado = await solicitarServicioTecnico(metodo === 'DELETE' ? url + '?id=' + id : url, {
+      method: metodo, headers: { "Content-Type": "application/json" },
+      body: metodo === 'DELETE' ? undefined : JSON.stringify({ ...datos, id })
+    });
+    if (!resultado.success) { mostrarMensaje(resultado.error, "error"); return false; }
+    mostrarMensaje(metodo === 'DELETE' ? "Gasto eliminado" : "Gasto guardado", "success");
+    await cargarEmpresa();
+    return true;
+  }
+
   // --- MATEMÁTICA DEL MES ACTIVO (Pestaña Registro) ---
   const rangoValido = !!fechaDesde && !!fechaHasta && fechaDesde <= fechaHasta;
   const filtradas = reparaciones.filter(r => mesFiltro
     ? r.mes.mesAnio === mesFiltro
     : rangoValido && r.fecha.slice(0, 10) >= fechaDesde && r.fecha.slice(0, 10) <= fechaHasta);
+  const gastosFiltrados = gastosEmpresa.filter(g => mesFiltro ? g.fecha.slice(0, 7) === mesFiltro
+    : rangoValido && g.fecha.slice(0, 10) >= fechaDesde && g.fecha.slice(0, 10) <= fechaHasta);
+  const opcionesMes = tabActiva === "EMPRESA" || (tabActiva === "REPORTES" && reporteEmpresa)
+    ? [...new Set([...meses.map(m => m.mesAnio), ...gastosEmpresa.map(g => g.fecha.slice(0, 7))])].sort().reverse()
+    : meses.map(m => m.mesAnio);
   const mesesPeriodo = meses.filter(m => mesFiltro ? m.mesAnio === mesFiltro
     : rangoValido && m.mesAnio >= fechaDesde.slice(0, 7) && m.mesAnio <= fechaHasta.slice(0, 7));
   const presupuestoPeriodo = mesesPeriodo.reduce((acc, m) => acc + m.presupuesto, 0);
@@ -341,6 +373,7 @@ export default function ServicioTecnicoClient({ puedeCrear, puedeEditar, puedeEl
 
           <div className="flex bg-slate-50 p-1 rounded-xl border border-slate-200 w-fit mt-6">
             <button onClick={() => setTabActiva("REGISTRO")} className={`px-5 py-2.5 rounded-lg text-xs font-black uppercase tracking-wider flex items-center gap-2 transition-all ${tabActiva === "REGISTRO" ? "bg-[#001F3F] text-white shadow-md" : "text-slate-500 hover:text-[#001F3F]"}`}><LayoutDashboard size={16}/> Operativo</button>
+            <button onClick={() => setTabActiva("EMPRESA")} aria-pressed={tabActiva === "EMPRESA"} className={`px-5 py-2.5 rounded-lg text-xs font-black uppercase tracking-wider flex items-center gap-2 transition-all ${tabActiva === "EMPRESA" ? "bg-[#001F3F] text-white shadow-md" : "text-slate-500 hover:text-[#001F3F]"}`}><Building2 size={16}/> Empresa</button>
             <button onClick={() => setTabActiva("REPORTES")} className={`px-5 py-2.5 rounded-lg text-xs font-black uppercase tracking-wider flex items-center gap-2 transition-all ${tabActiva === "REPORTES" ? "bg-[#001F3F] text-white shadow-md" : "text-slate-500 hover:text-[#001F3F]"}`}><BarChart3 size={16}/> Reportes</button>
           </div>
         </div>
@@ -348,7 +381,7 @@ export default function ServicioTecnicoClient({ puedeCrear, puedeEditar, puedeEl
             <label className="text-xs">Mes contable:
               <select aria-label="Filtrar por mes" value={mesFiltro} onChange={e => setMesFiltro(e.target.value)} className="bg-slate-50 border border-slate-200 p-2 rounded-lg ml-2">
                 <option value="">Rango de fechas</option>
-                {meses.map(m => <option key={m.id} value={m.mesAnio}>{m.mesAnio}</option>)}
+                {opcionesMes.map(m => <option key={m} value={m}>{m}</option>)}
               </select>
             </label>
             <span className="text-xs font-bold text-slate-600 uppercase tracking-wider">Desde:</span>
@@ -455,7 +488,7 @@ export default function ServicioTecnicoClient({ puedeCrear, puedeEditar, puedeEl
               </div>
 
               <div className="lg:col-span-4 flex gap-4 mt-2">
-                <button type="submit" disabled={!mesActivo || !(editandoId ? puedeEditar : puedeCrear)} className={`flex-1 py-4 text-white rounded-xl font-black text-sm uppercase tracking-widest transition-all shadow-sm ${!mesActivo ? 'bg-white border text-slate-400 cursor-not-allowed' : editandoId ? 'bg-blue-600 hover:bg-blue-500' : 'bg-[#001F3F] text-white hover:bg-[#003366]'}`}>
+                <button type="submit" disabled={!mesActivo || !(editandoId ? puedeEditar : puedeCrear)} className={`flex-1 py-4 text-slate-600 rounded-xl font-black text-sm uppercase tracking-widest transition-all shadow-sm ${!mesActivo ? 'bg-slate-200 border text-slate-400 cursor-not-allowed' : editandoId ? 'bg-blue-600 hover:bg-blue-500' : 'bg-[#001F3F] text-white hover:bg-[#003366]'}`}>
                   {editandoId ? "Guardar Corrección" : mesActivo ? "Registrar Reparación" : "⚠️ Abre un mes para registrar"}
                 </button>
                 {editandoId && <button type="button" onClick={() => { setEditandoId(null); setFormReparacion({ fecha: new Date().toISOString().split('T')[0], cliente: "", equipoId: "", descripcion: "", comprobante: "", valorGastado: "", valorRecuperado: "" }); }} className="px-8 py-4 bg-slate-100 hover:bg-slate-200 text-[#001F3F] rounded-xl font-black text-sm uppercase tracking-widest">Cancelar</button>}
@@ -466,7 +499,20 @@ export default function ServicioTecnicoClient({ puedeCrear, puedeEditar, puedeEl
         </div>
       )}
 
-      {tabActiva === "REPORTES" && (
+      {tabActiva === "EMPRESA" && !cargandoEmpresa && !errorEmpresa &&
+        <RegistroEmpresa gastos={gastosFiltrados} guardar={guardarGasto} {...{ puedeCrear, puedeEditar, puedeEliminar }} />}
+      {tabActiva === "REPORTES" && <nav className="flex flex-wrap gap-3" aria-label="Tipo de reporte">
+        <button aria-pressed={!reporteEmpresa} className="rounded-lg border bg-white px-4 py-2 text-sm font-bold aria-pressed:bg-slate-200" onClick={() => setReporteEmpresa(false)}>Operativo</button>
+        <button aria-pressed={reporteEmpresa} className="rounded-lg border bg-white px-4 py-2 text-sm font-bold aria-pressed:bg-slate-200" onClick={() => setReporteEmpresa(true)}>Empresa y consolidado</button>
+      </nav>}
+      {(tabActiva === "EMPRESA" || (tabActiva === "REPORTES" && reporteEmpresa)) && (errorEmpresa
+        ? <p role="alert">{errorEmpresa} <button className="underline" onClick={cargarEmpresa}>Reintentar</button></p>
+        : cargandoEmpresa && <p>Cargando gastos de empresa…</p>)}
+      {tabActiva === "REPORTES" && reporteEmpresa && errorOperativo && <p role="alert">No se pudo cargar Operativo para el consolidado. <button className="underline" onClick={cargarDatos}>Reintentar</button></p>}
+      {tabActiva === "REPORTES" && reporteEmpresa && !cargandoEmpresa && !errorEmpresa && !errorOperativo &&
+        <ReporteEmpresa gastos={gastosFiltrados} operativo={filtradas.map(r => ({ mes: r.mes.mesAnio, valor: r.valorGastado }))} />}
+
+      {tabActiva === "REPORTES" && !reporteEmpresa && (
         <div className="space-y-8 animate-in fade-in duration-300">
 
           <div className="flex justify-between items-center">
@@ -583,7 +629,7 @@ export default function ServicioTecnicoClient({ puedeCrear, puedeEditar, puedeEl
           </div>
         </div>
       )}
-
+      {tabActiva !== "EMPRESA" && (
           <div className="bg-white border border-slate-200 rounded-3xl overflow-hidden shadow-sm flex flex-col">
             <div className="p-4 bg-slate-50 border-b border-slate-200"><h3 className="text-sm font-black uppercase tracking-widest text-slate-600">Registros del Período Filtrado</h3></div>
             <div className="overflow-x-auto overflow-y-auto max-h-[400px] custom-scrollbar">
@@ -618,6 +664,7 @@ export default function ServicioTecnicoClient({ puedeCrear, puedeEditar, puedeEl
               </table>
             </div>
           </div>
+      )}
     </div>
   );
 }

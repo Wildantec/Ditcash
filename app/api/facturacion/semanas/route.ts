@@ -1,10 +1,13 @@
+import { auditar, fijarCalificaciones } from '@/lib/facturacion-control'
+import { Prisma } from '@prisma/client'
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
-import { currentUserHasPermission } from '@/lib/authorization'
+import { getCurrentUser } from '@/lib/authorization'
+import { puedeGestionarFacturacion } from '@/lib/facturacion-acceso'
 
 export async function GET() {
   try {
-    if (!await currentUserHasPermission('facturacion', 'ver')) {
+    if (!puedeGestionarFacturacion(await getCurrentUser(), 'ver')) {
       return NextResponse.json({ success: false, error: 'Acceso denegado.' }, { status: 403 })
     }
 
@@ -20,7 +23,8 @@ export async function GET() {
 
 export async function POST(request: Request) {
   try {
-    if (!await currentUserHasPermission('facturacion', 'crear')) {
+    const usuario = await getCurrentUser()
+    if (!usuario || !puedeGestionarFacturacion(usuario, 'crear')) {
       return NextResponse.json({ success: false, error: 'No tienes permiso para crear semanas.' }, { status: 403 })
     }
 
@@ -60,27 +64,37 @@ export async function POST(request: Request) {
       return NextResponse.json({ success: false, error: 'La fecha de inicio no puede ser posterior a la fecha de fin.' }, { status: 400 })
     }
 
-    const semanaTraslapada = await prisma.semanaComercial.findFirst({
-      where: {
-        fechaInicio: { lte: fechaFin },
-        fechaFin: { gte: fechaInicio }
-      },
-      select: { nombre: true }
-    })
-    if (semanaTraslapada) {
-      return NextResponse.json({
-        success: false,
-        error: `Las fechas se cruzan con la semana "${semanaTraslapada.nombre}".`
-      }, { status: 409 })
-    }
+    const resultado = await prisma.$transaction(async tx => {
+      const traslapada = await tx.semanaComercial.findFirst({
+        where: { fechaInicio: { lte: fechaFin }, fechaFin: { gte: fechaInicio } }
+      })
+      if (traslapada) return { error: `Las fechas se cruzan con la semana "${traslapada.nombre}".` }
 
-    const semana = await prisma.semanaComercial.create({
-      data: { nombre, mes: mes || null, fechaInicio, fechaFin }
-    })
-    return NextResponse.json({ success: true, data: semana }, { status: 201 })
+      const posterior = await tx.semanaComercial.findFirst({ where: { fechaInicio: { gt: fechaInicio } } })
+      const semana = await tx.semanaComercial.create({
+        data: { nombre, mes: mes || null, fechaInicio, fechaFin, cierreManual: !!posterior }
+      })
+      if (!posterior) {
+        const anteriores = await tx.semanaComercial.findMany({
+          where: { fechaInicio: { lt: fechaInicio }, cierreManual: false, reaperturaId: null }
+        })
+        for (const anterior of anteriores) {
+          await fijarCalificaciones(tx, anterior.id)
+          await tx.semanaComercial.update({ where: { id: anterior.id }, data: { cierreManual: true } })
+          await auditar(tx, usuario, anterior, 'Cierre automático', { nuevaSemana: semana.nombre })
+        }
+      }
+      const semanas = await tx.semanaComercial.findMany({ orderBy: { fechaInicio: 'desc' } })
+      return { semana, semanas }
+    }, { isolationLevel: 'Serializable', timeout: 30000 })
+    if (!resultado.semana) return NextResponse.json({ success: false, error: resultado.error }, { status: 409 })
+    return NextResponse.json({ success: true, data: resultado.semana, semanas: resultado.semanas }, { status: 201 })
   } catch (error) {
     if (error instanceof SyntaxError) {
       return NextResponse.json({ success: false, error: 'El cuerpo de la solicitud no contiene JSON válido.' }, { status: 400 })
+    }
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2034') {
+      return NextResponse.json({ success: false, error: 'Otra operación cambió las semanas. Vuelve a intentar.' }, { status: 409 })
     }
     console.error('Error al crear la semana comercial:', error)
     return NextResponse.json({ success: false, error: 'Error al crear la semana comercial.' }, { status: 500 })

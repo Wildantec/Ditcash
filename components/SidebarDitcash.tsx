@@ -16,7 +16,7 @@ interface SidebarProps {
 
 export default function SidebarDitcash({ role: roleProp, permisos }: SidebarProps) {
   const pathname = usePathname()
-  const role = roleProp?.toUpperCase() || 'VENDEDOR'
+  const role = roleProp?.trim().toUpperCase()
   const [isOpen, setIsOpen] = useState(false)
   const [colapsado, setColapsado] = useState(false)
   const [openSections, setOpenSections] = useState<{ [key: string]: boolean }>({
@@ -146,9 +146,13 @@ export default function SidebarDitcash({ role: roleProp, permisos }: SidebarProp
         <nav className="flex-grow flex flex-col mt-2 overflow-y-auto select-none gap-1 scrollbar-none">
           
           <NavLink href="/dashboard" label="Resumen Global" icon={BarChart3} onClick={closeSidebar} isActive={pathname === '/dashboard'} colapsado={colapsado} />
+          {role === 'VENDEDOR' && (
+            <NavLink href="/dashboard/mis-ventas" label="Mis ventas" icon={FileText} onClick={closeSidebar} isActive={pathname === '/dashboard/mis-ventas'} colapsado={colapsado} />
+          )}
           
           {menuEstructura.map((seccion) => {
             const submodulosPermitidos = seccion.submodulos.filter((sub: any) => {
+              if (role === 'VENDEDOR' && sub.permisoKey === 'facturacion') return false
               if (role === 'ADMIN') return true;
               return tieneAccAccessModulo(sub.permisoKey);
             });

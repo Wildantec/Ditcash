@@ -248,6 +248,8 @@ model Role {
 }
 
 model SemanaComercial {
+  reaperturaId Int?
+  cierreManual Boolean @default(false)
   id          Int                  @id @default(autoincrement())
   nombre      String
   mes         String?
@@ -273,7 +275,8 @@ model EvaluacionVendedor {
   observacion       String?         @db.Text
   revision          Int             @default(0)
   calificacionCierre String?
-  pendientes        PendienteFacturacion[]
+  pendientes        PendienteFacturacion[] @relation("Origen")
+  recibidos         PendienteFacturacion[] @relation("Destino")
   creadaEn          DateTime        @default(now())
   semana            SemanaComercial @relation(fields: [semanaId], references: [id], onDelete: Cascade)
   vendedor          Vendedor        @relation(fields: [vendedorId], references: [id])
@@ -293,10 +296,36 @@ model PendienteFacturacion {
   creadoPor      String
   regularizadoEn DateTime?
   regularizadoPor String?
-  evaluacion     EvaluacionVendedor @relation(fields: [evaluacionId], references: [id], onDelete: Cascade)
+  evaluacion     EvaluacionVendedor @relation("Origen", fields: [evaluacionId], references: [id], onDelete: Cascade)
+  destinoId      Int?
+  destino        EvaluacionVendedor? @relation("Destino", fields: [destinoId], references: [id], onDelete: Restrict)
+  novedad        String? @db.Text
 
   @@index([evaluacionId, regularizadoEn])
   @@map("pendientes_facturacion")
+}
+
+model AccesoFacturacion {
+  usuarioId Int @id
+  reabrir Boolean @default(false)
+  auditoria Boolean @default(false)
+  @@map("accesos_facturacion")
+}
+
+model AuditoriaFacturacion {
+  id Int @id @default(autoincrement())
+  fecha DateTime @default(now())
+  usuarioId Int
+  usuario String
+  accion String
+  semanaId Int
+  semana String
+  reaperturaId Int?
+  vendedorId Int?
+  vendedor String?
+  detalle Json
+  @@index([semanaId, reaperturaId])
+  @@map("auditoria_facturacion")
 }
 
 model MesServicioTecnico {
@@ -338,4 +367,20 @@ model EquipoServicioTecnico {
 
   // Relación: Un equipo puede tener muchas reparaciones
   reparaciones  ReparacionServicioTecnico[]
+}
+
+model GastoEmpresa {
+  id          Int      @id @default(autoincrement())
+  fecha       DateTime @db.Date
+  categoria   String
+  concepto    String
+  descripcion String?  @db.Text
+  proveedor   String?
+  comprobante String?
+  observacion String?  @db.Text
+  valor       Decimal  @db.Decimal(12, 2)
+  creadoEn    DateTime @default(now())
+
+  @@index([fecha])
+  @@map("gastos_empresa")
 }

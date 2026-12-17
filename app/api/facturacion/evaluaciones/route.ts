@@ -2,13 +2,15 @@ import { NextResponse } from 'next/server'
 import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { vendedorActivo } from '@/lib/usuario-activo'
-import { getCurrentUser, userHasPermission } from '@/lib/authorization'
-import { calificacionFacturacion, semanaFinalizada, validarTotalesRegularizados } from '@/lib/facturacion-pendientes'
+import { getCurrentUser } from '@/lib/authorization'
+import { puedeGestionarFacturacion } from '@/lib/facturacion-acceso'
+import { auditar, incluirEvaluacion } from '@/lib/facturacion-control'
+import { semanaCerrada, validarTotalesRegularizados } from '@/lib/facturacion-pendientes'
 
 export async function GET(request: Request) {
   try {
     const usuario = await getCurrentUser()
-    if (!userHasPermission(usuario, 'facturacion', 'ver')) {
+    if (!puedeGestionarFacturacion(usuario, 'ver')) {
       return NextResponse.json({ success: false, error: 'Acceso denegado.' }, { status: 403 })
     }
 
@@ -27,11 +29,7 @@ export async function GET(request: Request) {
         semanaId,
         ...(filtros.get('historial') !== '1' ? { vendedor: vendedorActivo } : {})
       },
-      include: {
-        vendedor: { select: { id: true, nombre: true, apellido: true } },
-        semana: true,
-        pendientes: { orderBy: { creadoEn: 'desc' } }
-      },
+      include: incluirEvaluacion,
       orderBy: { vendedor: { nombre: 'asc' } }
     })
     return NextResponse.json({ success: true, data: evaluaciones })
@@ -46,6 +44,10 @@ export async function POST(request: Request) {
     const usuario = await getCurrentUser()
     if (!usuario) {
       return NextResponse.json({ success: false, error: 'Debes iniciar sesión.' }, { status: 401 })
+    }
+
+    if (!puedeGestionarFacturacion(usuario, 'crear') && !puedeGestionarFacturacion(usuario, 'editar')) {
+      return NextResponse.json({ success: false, error: 'Acceso denegado.' }, { status: 403 })
     }
 
     const body: unknown = await request.json()
@@ -91,23 +93,27 @@ export async function POST(request: Request) {
       return NextResponse.json({ success: false, error: 'La semana seleccionada ya no existe.' }, { status: 404 })
     }
     const evaluacion = await prisma.$transaction(async (transaction) => {
+      const semana = await transaction.semanaComercial.findUniqueOrThrow({ where: { id: semanaId } })
+      if (semanaCerrada(semana)) throw new Error('SEMANA_CERRADA')
       const vendedor = await transaction.vendedor.findUnique({
         where: { id: vendedorId, ...vendedorActivo },
-        select: { id: true }
+        select: { id: true, nombre: true, apellido: true }
       })
       if (!vendedor) throw new Error('VENDEDOR_INACTIVO')
       const existente = await transaction.evaluacionVendedor.findUnique({
         where: { semanaId_vendedorId: { semanaId, vendedorId } },
-        include: { pendientes: true, semana: true }
+        include: incluirEvaluacion
       })
       const accion = existente ? 'editar' : 'crear'
-      if (!userHasPermission(usuario, 'facturacion', accion)) {
+      if (!puedeGestionarFacturacion(usuario, accion)) {
         throw new Error(`PERMISSION_DENIED:${accion}`)
       }
 
       if (existente) {
         if (Number(data.revision) !== existente.revision) throw new Error('STALE_EVALUATION')
-        validarTotalesRegularizados(numContratos, totalVentas, existente.pendientes)
+        validarTotalesRegularizados(numContratos, totalVentas, [
+          ...existente.pendientes.filter(p => !p.destinoId), ...existente.recibidos
+        ])
       }
 
       const values = {
@@ -121,21 +127,32 @@ export async function POST(request: Request) {
         observacion: numContratos === 0 ? null : (observacionTexto || null)
       }
 
+      const cambios: Prisma.InputJsonObject = Object.fromEntries(
+        (Object.keys(values) as (keyof typeof values)[])
+          .filter(key => existente?.[key] !== values[key])
+          .map(key => [key, { antes: existente?.[key] ?? null, despues: values[key] }])
+      )
+      if (Object.keys(cambios).length) {
+        await auditar(transaction, usuario, semana, existente ? 'Edición' : 'Registro', cambios, vendedor)
+      }
       if (existente) {
         return transaction.evaluacionVendedor.update({
-          where: { semanaId_vendedorId: { semanaId, vendedorId } },
-          data: { ...values, revision: { increment: 1 }, ...(semanaFinalizada(existente.semana.fechaFin) ? { calificacionCierre: calificacionFacturacion(existente) } : {}) },
-          include: { pendientes: true, semana: true, vendedor: { select: { id: true, nombre: true, apellido: true } } }
+          where: { id: existente.id },
+          data: { ...values, revision: { increment: 1 } },
+          include: incluirEvaluacion
         })
       }
       return transaction.evaluacionVendedor.create({
         data: { semanaId, vendedorId, ...values },
-        include: { pendientes: true, semana: true, vendedor: { select: { id: true, nombre: true, apellido: true } } }
+        include: incluirEvaluacion
       })
     }, { isolationLevel: 'Serializable' })
 
     return NextResponse.json({ success: true, data: evaluacion })
   } catch (error) {
+    if (error instanceof Error && error.message === 'SEMANA_CERRADA') {
+      return NextResponse.json({ success: false, error: 'Semana cerrada. Solo se pueden regularizar pendientes existentes.' }, { status: 409 })
+    }
     if (error instanceof Error && error.message === 'VENDEDOR_INACTIVO') {
       return NextResponse.json({ success: false, error: 'El vendedor seleccionado no existe o está inactivo.' }, { status: 404 })
     }

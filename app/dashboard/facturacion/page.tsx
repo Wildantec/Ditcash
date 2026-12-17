@@ -1,7 +1,9 @@
+import { permisosEspeciales } from '@/lib/facturacion-control'
 import { redirect } from 'next/navigation'
 import { prisma } from '@/lib/prisma'
 import { vendedorActivo } from '@/lib/usuario-activo'
-import { getCurrentUser, userHasPermission } from '@/lib/authorization'
+import { getCurrentUser } from '@/lib/authorization'
+import { esVendedor, puedeGestionarFacturacion } from '@/lib/facturacion-acceso'
 import FacturacionClient from '@/components/facturacion/FacturacionClient'
 
 export const dynamic = 'force-dynamic'
@@ -9,7 +11,8 @@ export const dynamic = 'force-dynamic'
 export default async function FacturacionPage() {
   const usuario = await getCurrentUser()
   if (!usuario) redirect('/login')
-  if (!userHasPermission(usuario, 'facturacion', 'ver')) redirect('/dashboard')
+  if (esVendedor(usuario)) redirect('/dashboard/mis-ventas')
+  if (!puedeGestionarFacturacion(usuario, 'ver')) redirect('/dashboard')
 
   const [semanas, vendedores] = await Promise.all([
     prisma.semanaComercial.findMany({ orderBy: { fechaInicio: 'desc' } }),
@@ -22,6 +25,7 @@ export default async function FacturacionPage() {
 
   return (
     <FacturacionClient
+      permisos={(await permisosEspeciales(usuario))!}
       semanas={semanas.map(semana => ({
         ...semana,
         fechaInicio: semana.fechaInicio.toISOString(),
@@ -29,8 +33,8 @@ export default async function FacturacionPage() {
         creadaEn: semana.creadaEn.toISOString()
       }))}
       vendedores={vendedores}
-      puedeCrear={userHasPermission(usuario, 'facturacion', 'crear')}
-      puedeEditar={userHasPermission(usuario, 'facturacion', 'editar')}
+      puedeCrear={puedeGestionarFacturacion(usuario, 'crear')}
+      puedeEditar={puedeGestionarFacturacion(usuario, 'editar')}
     />
   )
 }

@@ -5,11 +5,13 @@ import Link from 'next/link'
 import { redirect } from 'next/navigation'
 import { ShieldCheck, Trophy, Medal, AlertTriangle, Camera } from 'lucide-react'
 import { getCurrentUser, userHasPermission } from '@/lib/authorization'
+import { esVendedor, evaluacionesPropias, ultimaEvaluacionVista } from '@/lib/facturacion-acceso'
 
 export default async function DashboardVendedor() {
   const usuarioBD = await getCurrentUser()
   if (!usuarioBD) redirect('/login')
   const userId = usuarioBD.id
+  const mostrarMisVentas = esVendedor(usuarioBD)
 
   const puedeVerPremios = userHasPermission(usuarioBD, 'premios', 'ver')
   const puedeVerCampanas = userHasPermission(usuarioBD, 'campanas', 'ver')
@@ -91,6 +93,10 @@ export default async function DashboardVendedor() {
 
   const nombreRealUsuario = (usuarioBD?.nombre || vendedor.nombre || "Vendedor Ditec").toUpperCase();
 
+  const semanasSinRevisar = mostrarMisVentas ? await prisma.evaluacionVendedor.count({
+    where: { ...evaluacionesPropias(userId), id: { gt: await ultimaEvaluacionVista(userId) } }
+  }) : 0
+
   return (
     <div className="min-h-screen bg-[#F4F7FA] p-4 md:p-12 text-[#001F3F] font-sans">
 
@@ -111,6 +117,19 @@ export default async function DashboardVendedor() {
           </div>
         </div>
       </header>
+      {mostrarMisVentas && (
+        <Link href="/dashboard/mis-ventas" prefetch={false} className="mb-8 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-5 py-4">
+          <span>
+            <strong className="block text-sm">Mis ventas</strong>
+            <span className="text-sm text-slate-700">
+              {semanasSinRevisar > 0
+                ? `${semanasSinRevisar} ${semanasSinRevisar === 1 ? 'semana sin revisar' : 'semanas sin revisar'}`
+                : 'Consulta tus evaluaciones y contratos pendientes.'}
+            </span>
+          </span>
+          <span className="text-sm font-bold underline">Ver mis ventas</span>
+        </Link>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 md:gap-8 mb-8 md:mb-12">
         <div className="lg:col-span-5 bg-[#001F3F] rounded-[2rem] md:rounded-[2.5rem] p-8 md:p-10 text-white shadow-2xl relative overflow-hidden flex flex-col justify-center border-b-8 border-[#FFB800]">

@@ -6,6 +6,7 @@ import {
   Search, Gift, Wrench, FileSpreadsheet as GasIcon, FileText, Users
 } from 'lucide-react';
 import Swal from 'sweetalert2';
+import ControlFacturacion from '@/components/facturacion/ControlFacturacion'
 import { obtenerRolesAction, guardarRolAction, eliminarRolAction, PermisoModulo } from '@/app/actions/roles';
 import CrearRolForm from '@/components/admin/CrearRolForm';
 
@@ -272,6 +273,10 @@ export default function ModuloPermisosAdmin() {
           <span>Crear Nuevo Rol</span>
         </button>
       </header>
+      <details className="mb-6 rounded-xl border bg-white p-4">
+        <summary className="cursor-pointer font-bold">Finanzas · Permisos individuales de Facturación</summary>
+        <ControlFacturacion usuarios />
+      </details>
 
       {/* Tabla de Roles Dinámicos */}
       <div className="bg-white rounded-[2.5rem] shadow-xl border border-slate-100 overflow-hidden mb-8">

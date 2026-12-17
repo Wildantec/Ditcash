@@ -1,9 +1,10 @@
+import { categoriasEmpresa } from '@/lib/gastos-empresa'
 import { NextResponse } from 'next/server'
 import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { getCurrentUser, userHasPermission, AccionPermiso } from '@/lib/authorization'
 
-type Recurso = 'meses' | 'equipos' | 'reparaciones'
+type Recurso = 'meses' | 'equipos' | 'reparaciones' | 'gastos-empresa'
 class DatosServicioTecnicoInvalidos extends Error {}
 function exigir(condicion: unknown, mensaje: string): asserts condicion {
   if (!condicion) throw new DatosServicioTecnicoInvalidos(mensaje)
@@ -32,6 +33,7 @@ export async function servicioTecnicoAPI(req: Request, recurso: Recurso) {
     if (metodo === 'GET') {
       const data = recurso === 'meses' ? await prisma.mesServicioTecnico.findMany({ orderBy: { mesAnio: 'desc' } })
         : recurso === 'equipos' ? await prisma.equipoServicioTecnico.findMany({ orderBy: { nombre: 'asc' } })
+        : recurso === 'gastos-empresa' ? await prisma.gastoEmpresa.findMany({ orderBy: [{ fecha: 'desc' }, { id: 'desc' }] })
         : await prisma.reparacionServicioTecnico.findMany({ include: { equipo: true, mes: true }, orderBy: { fecha: 'desc' } })
       return NextResponse.json({ success: true, data })
     }
@@ -39,6 +41,25 @@ export async function servicioTecnicoAPI(req: Request, recurso: Recurso) {
     const accion: AccionPermiso = metodo === 'DELETE' ? 'eliminar' : metodo === 'PATCH' || (recurso === 'reparaciones' && body.id) ? 'editar' : 'crear'
     if (!userHasPermission(usuario, 'servicio_tecnico', accion)) return NextResponse.json({ success: false, error: 'Sin permiso para esta operación' }, { status: 403 })
     const data = await prisma.$transaction(async tx => {
+      if (recurso === 'gastos-empresa') {
+        if (metodo === 'DELETE') return tx.gastoEmpresa.delete({ where: { id: idValido(new URL(req.url).searchParams.get('id')) } })
+        exigir(typeof body?.fecha === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.fecha), 'Fecha inválida')
+        const fecha = new Date(body.fecha + 'T00:00:00.000Z')
+        exigir(Number.isFinite(fecha.getTime()) && fecha.toISOString().slice(0, 10) === body.fecha, 'Fecha inválida')
+        exigir(categoriasEmpresa.includes(body.categoria), 'Selecciona una categoría válida')
+        const valor = dinero(body.valor)
+        exigir(valor > 0, 'El valor del gasto debe ser mayor que cero')
+        const datos = {
+          fecha, valor, categoria: body.categoria, concepto: texto(body.concepto, true),
+          descripcion: texto(body.descripcion ?? '', false, 2000) || null,
+          proveedor: texto(body.proveedor ?? '') || null,
+          comprobante: texto(body.comprobante ?? '') || null,
+          observacion: texto(body.observacion ?? '', false, 2000) || null
+        }
+        return metodo === 'PATCH'
+          ? tx.gastoEmpresa.update({ where: { id: idValido(body.id) }, data: datos })
+          : tx.gastoEmpresa.create({ data: datos })
+      }
       if (recurso === 'equipos') {
         if (metodo === 'DELETE') return tx.equipoServicioTecnico.update({ where: { id: idValido(new URL(req.url).searchParams.get('id')) }, data: { habilitado: false } })
         const nombre = texto(body.nombre, true).toUpperCase()
