@@ -35,6 +35,7 @@ export default async function FacturacionPage() {
       vendedores={vendedores}
       puedeCrear={puedeGestionarFacturacion(usuario, 'crear')}
       puedeEditar={puedeGestionarFacturacion(usuario, 'editar')}
+      puedeEliminar={puedeGestionarFacturacion(usuario, 'eliminar')}
     />
   )
 }

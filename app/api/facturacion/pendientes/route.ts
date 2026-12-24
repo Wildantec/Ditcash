@@ -65,7 +65,7 @@ export async function PATCH(request: Request) {
     const body = await request.json()
     const id = Number(body?.id)
     if (!Number.isSafeInteger(id) || id <= 0) throw new Error('El pendiente no es válido.')
-    const destino = await prisma.$transaction(async tx => {
+    const resultado = await prisma.$transaction(async tx => {
       const pendiente = await tx.pendienteFacturacion.findUnique({
         where: { id }, include: { evaluacion: { include: incluirEvaluacion } }
       })
@@ -77,14 +77,20 @@ export async function PATCH(request: Request) {
         valor: Number(pendiente.valor), motivo: pendiente.motivo
       }
       if (Object.hasOwn(body, 'motivo')) {
-        if (semanaCerrada(semana)) throw new Error('No puedes editar motivos en una semana cerrada.')
-        const motivo = typeof body.motivo === 'string' ? body.motivo.trim() : ''
-        if (!motivo || motivo.length > 200) throw new Error('Indica un motivo de hasta 200 caracteres.')
-        await tx.pendienteFacturacion.update({ where: { id }, data: { motivo } })
-        await auditar(tx, usuario, semana, 'Edición de motivo', {
-          ...detalle, motivo: { antes: pendiente.motivo, despues: motivo }
+        if (semanaCerrada(semana)) throw new Error('No puedes editar pendientes en una semana cerrada.')
+        const datos = validarDatosPendiente({ ...detalle, ...body })
+        await tx.pendienteFacturacion.update({ where: { id }, data: datos })
+        await auditar(tx, usuario, semana, 'Pendiente editado', {
+          pendiente: id,
+          cantidad: { antes: detalle.cantidad, despues: datos.cantidad },
+          valor: { antes: detalle.valor, despues: datos.valor },
+          motivo: { antes: detalle.motivo, despues: datos.motivo },
+          referencia: { antes: detalle.referencia, despues: datos.referencia }
         }, vendedor)
-        return null
+        const data = await tx.evaluacionVendedor.update({
+          where: { id: origen.id }, data: { revision: { increment: 1 } }, include: incluirEvaluacion
+        })
+        return { data, destino: null }
       }
 
       const traslado = Object.hasOwn(body, 'semanaDestinoId')
@@ -120,7 +126,9 @@ export async function PATCH(request: Request) {
         revision: { increment: 1 },
         ...(semanaCerrada(semana) ? { calificacionCierre: calificacionFacturacion(origen) } : {})
       }
-      if (traslado) await tx.evaluacionVendedor.update({ where: { id: origen.id }, data: cambioOrigen })
+      const origenActualizado = traslado ? await tx.evaluacionVendedor.update({
+        where: { id: origen.id }, data: cambioOrigen, include: incluirEvaluacion
+      }) : null
       const actualizada = await tx.evaluacionVendedor.update({
         where: { id: destino.id },
         data: { ...(traslado ? { revision: { increment: 1 } } : cambioOrigen), numContratos, totalVentas },
@@ -132,8 +140,37 @@ export async function PATCH(request: Request) {
         numContratos: { antes: destino.numContratos, despues: numContratos },
         totalVentas: { antes: destino.totalVentas, despues: totalVentas }
       }, vendedor)
-      return traslado ? actualizada : null
+      return { data: origenActualizado ?? actualizada, destino: traslado ? actualizada : null }
     }, { isolationLevel: 'Serializable' })
-    return NextResponse.json({ success: true, destino })
+    return NextResponse.json({ success: true, ...resultado })
+  } catch (error) { return respuestaError(error) }
+}
+
+export async function DELETE(request: Request) {
+  try {
+    const usuario = await getCurrentUser()
+    if (!usuario || !puedeGestionarFacturacion(usuario, 'eliminar')) {
+      return NextResponse.json({ success: false, error: 'No tienes permiso para eliminar pendientes.' }, { status: 403 })
+    }
+    const body = await request.json()
+    const id = Number(body?.id)
+    if (!Number.isSafeInteger(id) || id <= 0 || id > 2147483647) throw new Error('El pendiente no es válido.')
+    const data = await prisma.$transaction(async tx => {
+      const pendiente = await tx.pendienteFacturacion.findUnique({
+        where: { id }, include: { evaluacion: { include: { semana: true, vendedor: true } } }
+      })
+      if (!pendiente || pendiente.regularizadoEn) throw new Error('Pendiente inexistente o ya regularizado. Recarga la semana.')
+      const { semana, vendedor } = pendiente.evaluacion
+      if (semanaCerrada(semana)) throw new Error('No puedes eliminar pendientes en una semana cerrada.')
+      await tx.pendienteFacturacion.delete({ where: { id, regularizadoEn: null } })
+      await auditar(tx, usuario, semana, 'Pendiente eliminado', {
+        pendiente: id, cantidad: pendiente.cantidad, valor: Number(pendiente.valor),
+        motivo: pendiente.motivo, referencia: pendiente.referencia
+      }, vendedor)
+      return tx.evaluacionVendedor.update({
+        where: { id: pendiente.evaluacionId }, data: { revision: { increment: 1 } }, include: incluirEvaluacion
+      })
+    }, { isolationLevel: 'Serializable' })
+    return NextResponse.json({ success: true, data })
   } catch (error) { return respuestaError(error) }
 }

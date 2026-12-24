@@ -55,6 +55,7 @@ type Props = {
   vendedores: Vendedor[]
   puedeCrear: boolean
   puedeEditar: boolean
+  puedeEliminar: boolean
 }
 
 const BORRADOR_VACIO: Borrador = {
@@ -125,7 +126,7 @@ function CeldasReporte({ resumen, ventas }: { resumen: Resumen; ventas: boolean 
   </>
 }
 
-export default function FacturacionClient({ semanas: semanasIniciales, permisos, vendedores, puedeCrear, puedeEditar }: Props) {
+export default function FacturacionClient({ semanas: semanasIniciales, permisos, vendedores, puedeCrear, puedeEditar, puedeEliminar }: Props) {
   const router = useRouter()
   const hoy = new Date()
   const [activeTab, setActiveTab] = useState<'evaluacion' | 'reportes' | 'pendientes' | 'auditoria'>('evaluacion')
@@ -449,7 +450,7 @@ export default function FacturacionClient({ semanas: semanasIniciales, permisos,
           </div>
         )}
 
-        {activeTab === 'pendientes' && <ListadoPendientesFacturacion semanas={semanas} puedeEditar={puedeEditar} vendedoresActivos={vendedores} actualizar={recibirEvaluacionActualizada} />}
+        {activeTab === 'pendientes' && <ListadoPendientesFacturacion semanas={semanas} puedeEditar={puedeEditar} puedeEliminar={puedeEliminar} vendedoresActivos={vendedores} actualizar={recibirEvaluacionActualizada} />}
 
         {activeTab === 'evaluacion' && (
           <>
@@ -746,7 +747,7 @@ export default function FacturacionClient({ semanas: semanasIniciales, permisos,
           semana: semanaSeleccionada, semanaId: semanaSeleccionada.id,
           vendedor: vendedorPendientes, vendedorId: vendedorPendientes.id, pendientes: []
         }}
-        puedeCrear={puedeCrear} puedeEditar={puedeEditar} cerrar={() => setPendientesVendedorId(null)} actualizar={recibirEvaluacionActualizada} />}
+        puedeCrear={puedeCrear} puedeEditar={puedeEditar} puedeEliminar={puedeEliminar} cerrar={() => setPendientesVendedorId(null)} actualizar={recibirEvaluacionActualizada} />}
 
       {modalSemana && (
         <div className="fixed inset-0 z-[80] flex items-center justify-center bg-[#001F3F]/70 p-4 backdrop-blur-sm">

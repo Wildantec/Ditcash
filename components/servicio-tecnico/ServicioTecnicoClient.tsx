@@ -1,12 +1,15 @@
 "use client";
 
-import { RegistroEmpresa, ReporteEmpresa, type Gasto } from "./GastosEmpresa";
-import { useState, useEffect, useCallback } from "react";
-import { FileText, CheckCircle, Trash2, Edit2, FileSpreadsheet, DollarSign, Target, Activity, BarChart3, Plus, LayoutDashboard, Settings, Building2 } from "lucide-react";
+import { PanelServicioTecnico, GestionCobro, hoy } from "./PanelServicioTecnico";
+import { recibido, pendiente, estadoCobro, cobroVigente } from "@/lib/servicio-tecnico-finanzas";
+import type { Cobro } from "@/lib/servicio-tecnico-finanzas";
+import { RegistroEmpresa, type Gasto } from "./GastosEmpresa";
+import { useState, useEffect, useCallback, useRef } from "react";
+import { FileText, CheckCircle, Trash2, Edit2, DollarSign, Target, Activity, BarChart3, CalendarDays, Lock, Plus, LayoutDashboard, Settings, Building2 } from "lucide-react";
 
-type Mes = { id: number; mesAnio: string; presupuesto: number; estado: string };
+export type Mes = { id: number; mesAnio: string; presupuesto: number; estado: string };
 type Equipo = { id: number; nombre: string; habilitado: boolean };
-type Reparacion = { id: number; mesId: number; equipoId: number; fecha: string; cliente: string; descripcion: string | null; comprobante: string | null; valorGastado: number; valorRecuperado: number; resultadoNeto: number; estadoRentabilidad: string; mes: Mes; equipo: Equipo };
+export type Reparacion = { id: number; mesId: number; equipoId: number; fecha: string; cliente: string; descripcion: string | null; comprobante: string | null; valorGastado: number; valorRecuperado: number; resultadoNeto: number; estadoRentabilidad: string; valorACobrar: number | string | null; motivoSinCobro: string | null; fechaSinCobro: string | null; cobros: Cobro[]; ajustes: { id: number; creadoEn: string; anterior: {valorACobrar: number | null; motivoSinCobro: string | null; fechaSinCobro: string | null}; nuevo: {valorACobrar: number | null; motivoSinCobro: string | null; fechaSinCobro: string | null} }[]; mes: Mes; equipo: Equipo };
 
 async function solicitarServicioTecnico(url: string, opciones?: RequestInit) {
   try {
@@ -18,6 +21,12 @@ async function solicitarServicioTecnico(url: string, opciones?: RequestInit) {
   }
 }
 
+const nombreMes = (mesAnio: string) => {
+  const nombre = new Intl.DateTimeFormat('es-EC', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(mesAnio + '-01T00:00:00Z'));
+  return nombre.charAt(0).toUpperCase() + nombre.slice(1);
+};
+const fechaEnMes = (mesAnio: string) => !mesAnio || hoy().startsWith(mesAnio) ? hoy() : mesAnio + "-01";
+const formVacio = (fecha: string) => ({ fecha, cliente: "", equipoId: "", descripcion: "", comprobante: "", valorGastado: "", valorACobrar: "", pagado: false, fechaCobro: fecha, comprobanteCobro: "" });
 
 export default function ServicioTecnicoClient({ puedeCrear, puedeEditar, puedeEliminar }: { puedeCrear: boolean; puedeEditar: boolean; puedeEliminar: boolean }) {
   // --- ESTADOS DE DATOS ---
@@ -28,41 +37,40 @@ export default function ServicioTecnicoClient({ puedeCrear, puedeEditar, puedeEl
 
   // --- CONTROL DE PESTAÑAS Y FILTROS ---
   const [tabActiva, setTabActiva] = useState<"REGISTRO" | "EMPRESA" | "REPORTES">("REGISTRO");
-  const [fechaDesde, setFechaDesde] = useState<string>(
-    new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString().split('T')[0]
-  );
-  const [fechaHasta, setFechaHasta] = useState<string>(
-    new Date().toISOString().split('T')[0]
-  );
+  // Mes que se está viendo en todo el módulo; vacío = rango de fechas personalizado.
+  const [mesFiltro, setMesFiltro] = useState(() => hoy().slice(0, 7));
+  const [fechaDesde, setFechaDesde] = useState(() => hoy().slice(0, 7) + "-01");
+  const [fechaHasta, setFechaHasta] = useState(hoy);
+  const mesInicialElegido = useRef(false);
 
   // --- FORMULARIOS ---
-  const [mesActivo, setMesActivo] = useState<Mes | null>(null);
   const [editandoId, setEditandoId] = useState<number | null>(null);
 
-  const [formReparacion, setFormReparacion] = useState({
-    fecha: new Date().toISOString().split('T')[0],
-    cliente: "",
-    equipoId: "",
-    descripcion: "",
-    comprobante: "",
-    valorGastado: "",
-    valorRecuperado: ""
-  });
+  const [formReparacion, setFormReparacion] = useState(() => formVacio(hoy()));
+  const [guardando, setGuardando] = useState(false);
+  const solicitudCobro = useRef<string | null>(null);
 
   // Modales
   const [mostrarModalMes, setMostrarModalMes] = useState(false);
-  const [formMes, setFormMes] = useState({ mesAnio: new Date().toISOString().slice(0, 7), presupuesto: "" });
+  const [formMes, setFormMes] = useState(() => ({ mesAnio: hoy().slice(0, 7), presupuesto: "" }));
 
   const [mostrarModalEquipo, setMostrarModalEquipo] = useState(false);
   const [nuevoEquipo, setNuevoEquipo] = useState("");
   const [equipoEditando, setEquipoEditando] = useState<number | null>(null);
   const [gastosEmpresa, setGastosEmpresa] = useState<Gasto[]>([]);
-  const [reporteEmpresa, setReporteEmpresa] = useState(false);
+  const [gestionId, setGestionId] = useState<number | null>(null);
+  const [busqueda, setBusqueda] = useState("");
+  const [estadoFiltro, setEstadoFiltro] = useState("");
+  const [productoFiltro, setProductoFiltro] = useState("");
+  const [todosPendientes, setTodosPendientes] = useState(false);
+  const [categoriaFiltro, setCategoriaFiltro] = useState("");
+  const [comprobanteFiltro, setComprobanteFiltro] = useState("");
+  const [proveedorFiltro, setProveedorFiltro] = useState("");
+  const [importeMinimo, setImporteMinimo] = useState("");
+  const [importeMaximo, setImporteMaximo] = useState("");
   const [cargandoEmpresa, setCargandoEmpresa] = useState(true);
   const [errorEmpresa, setErrorEmpresa] = useState("");
   const [errorOperativo, setErrorOperativo] = useState(false);
-  const [mesFiltro, setMesFiltro] = useState("");
-  const [mesSeleccionado, setMesSeleccionado] = useState("");
 
   // --- HELPERS ---
   const mostrarMensaje = useCallback((texto: string, tipo: string) => {
@@ -79,7 +87,14 @@ export default function ServicioTecnicoClient({ puedeCrear, puedeEditar, puedeEl
       const dataM = await solicitarServicioTecnico("/api/servicio-tecnico/meses");
       if (dataM.success) {
         setMeses(dataM.data);
-        setMesActivo((actual: Mes | null) => dataM.data.find((m: Mes) => m.id === actual?.id && m.estado === "ABIERTO") || dataM.data.find((m: Mes) => m.estado === "ABIERTO") || null);
+        if (!mesInicialElegido.current) {
+          mesInicialElegido.current = true;
+          const actual = hoy().slice(0, 7);
+          const abierto = dataM.data.find((m: Mes) => m.estado === "ABIERTO")?.mesAnio;
+          const inicial = dataM.data.some((m: Mes) => m.mesAnio === actual) ? actual : abierto || actual;
+          setMesFiltro(inicial);
+          setFormReparacion(form => ({ ...form, fecha: fechaEnMes(inicial), fechaCobro: fechaEnMes(inicial) }));
+        }
       } else mostrarMensaje(dataM.error, "error");
 
       const dataE = await solicitarServicioTecnico("/api/servicio-tecnico/equipos");
@@ -117,20 +132,24 @@ export default function ServicioTecnicoClient({ puedeCrear, puedeEditar, puedeEl
 
   // --- MATEMÁTICA DEL MES ACTIVO (Pestaña Registro) ---
   const rangoValido = !!fechaDesde && !!fechaHasta && fechaDesde <= fechaHasta;
-  const filtradas = reparaciones.filter(r => mesFiltro
-    ? r.mes.mesAnio === mesFiltro
-    : rangoValido && r.fecha.slice(0, 10) >= fechaDesde && r.fecha.slice(0, 10) <= fechaHasta);
-  const gastosFiltrados = gastosEmpresa.filter(g => mesFiltro ? g.fecha.slice(0, 7) === mesFiltro
-    : rangoValido && g.fecha.slice(0, 10) >= fechaDesde && g.fecha.slice(0, 10) <= fechaHasta);
-  const opcionesMes = tabActiva === "EMPRESA" || (tabActiva === "REPORTES" && reporteEmpresa)
-    ? [...new Set([...meses.map(m => m.mesAnio), ...gastosEmpresa.map(g => g.fecha.slice(0, 7))])].sort().reverse()
-    : meses.map(m => m.mesAnio);
+  const enPeriodo = (fecha: string) => mesFiltro ? fecha.slice(0,7) === mesFiltro : rangoValido && fecha.slice(0,10) >= fechaDesde && fecha.slice(0,10) <= fechaHasta;
+  const reparacionesPeriodo = reparaciones.filter(r => mesFiltro ? r.mes.mesAnio === mesFiltro : enPeriodo(r.fecha));
+  const coincide = (r: Reparacion) => (!busqueda || `${r.id} ${r.cliente} ${r.comprobante || ''} ${r.equipo.nombre}`.toLowerCase().includes(busqueda.toLowerCase())) && (!estadoFiltro || estadoCobro(r) === estadoFiltro) && (!productoFiltro || String(r.equipoId) === productoFiltro);
+  const filtradas = (todosPendientes ? reparaciones.filter(r => pendiente(r) === null || (pendiente(r) || 0) > 0) : reparacionesPeriodo).filter(coincide);
+  const gastosFiltrados = gastosEmpresa.filter(g => enPeriodo(g.fecha) && (!busqueda || `${g.concepto} ${g.proveedor || ''} ${g.comprobante || ''}`.toLowerCase().includes(busqueda.toLowerCase())) && (!categoriaFiltro || g.categoria === categoriaFiltro) && (!comprobanteFiltro || (comprobanteFiltro === 'sin' ? !g.comprobante : !!g.comprobante)) && (!proveedorFiltro || g.proveedor === proveedorFiltro) && (!importeMinimo || Number(g.valor) >= Number(importeMinimo)) && (!importeMaximo || Number(g.valor) <= Number(importeMaximo)));
+  const opcionesMes = [...new Set([hoy().slice(0, 7), ...(mesFiltro ? [mesFiltro] : []), ...meses.map(m => m.mesAnio), ...gastosEmpresa.map(g => g.fecha.slice(0, 7))])].sort().reverse();
+  const estadoMes = (mesAnio: string) => {
+    const estado = meses.find(m => m.mesAnio === mesAnio)?.estado;
+    return estado === "ABIERTO" ? "Abierto" : estado === "CERRADO" ? "Cerrado" : "Sin presupuesto";
+  };
+  const mesVisto = meses.find(m => m.mesAnio === mesFiltro) || null;
+  const mesActivo = mesVisto?.estado === "ABIERTO" ? mesVisto : null;
   const mesesPeriodo = meses.filter(m => mesFiltro ? m.mesAnio === mesFiltro
     : rangoValido && m.mesAnio >= fechaDesde.slice(0, 7) && m.mesAnio <= fechaHasta.slice(0, 7));
   const presupuestoPeriodo = mesesPeriodo.reduce((acc, m) => acc + m.presupuesto, 0);
-  const gastoBrutoMes = filtradas.reduce((acc, r) => acc + r.valorGastado, 0);
-  const recuperadoMes = filtradas.reduce((acc, r) => acc + r.valorRecuperado, 0);
-  const saldoDisponible = presupuestoPeriodo - gastoBrutoMes;
+  const gastoBrutoMes = reparacionesPeriodo.reduce((acc, r) => acc + r.valorGastado, 0);
+  const recuperadoMes = reparaciones.flatMap(r => r.cobros).filter(c => cobroVigente(c) && enPeriodo(c.fecha)).reduce((acc, c) => acc + Number(c.importe), 0);
+  const saldoDisponible = presupuestoPeriodo - gastoBrutoMes + recuperadoMes;
   const rendimientoNeto = recuperadoMes - gastoBrutoMes;
 
   // --- OPERACIONES: CATÁLOGO DE EQUIPOS ---
@@ -167,25 +186,20 @@ export default function ServicioTecnicoClient({ puedeCrear, puedeEditar, puedeEl
     } catch { mostrarMensaje("No se pudo eliminar el producto", "error"); }
   };
 
-  const reabrirMes = async () => {
-    if (!puedeEditar) return;
-    if (!mesSeleccionado) return;
-    try {
-      const data = await solicitarServicioTecnico("/api/servicio-tecnico/meses", {
-        method: "PATCH", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: Number(mesSeleccionado), estado: "ABIERTO" })
-      });
-
-      if (!data.success) return mostrarMensaje(data.error, "error");
-      setMesActivo(data.data);
-      setEditandoId(null);
-      setFormReparacion(actual => ({ ...actual, fecha: `${data.data.mesAnio}-01` }));
-      mostrarMensaje("Mes reabierto. Ya puedes completar sus registros.", "success");
-      await cargarDatos();
-    } catch { mostrarMensaje("No se pudo reabrir el mes", "error"); }
+  // --- OPERACIONES: MESES ---
+  const cambiarMes = (mesAnio: string) => {
+    const fecha = fechaEnMes(mesAnio);
+    setMesFiltro(mesAnio);
+    setTodosPendientes(false);
+    setFormReparacion(actual => editandoId ? formVacio(fecha) : { ...actual, fecha, fechaCobro: fecha });
+    setEditandoId(null);
   };
 
-  // --- OPERACIONES: MESES ---
+  const abrirModalMes = () => {
+    if (mesFiltro && !mesVisto) setFormMes(actual => ({ ...actual, mesAnio: mesFiltro }));
+    setMostrarModalMes(true);
+  };
+
   const abrirMes = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!puedeCrear) return;
@@ -197,38 +211,41 @@ export default function ServicioTecnicoClient({ puedeCrear, puedeEditar, puedeEl
     if (data.success) {
       mostrarMensaje("Presupuesto mensual asignado.", "success");
       setMostrarModalMes(false);
-      setMesActivo(data.data);
+      cambiarMes(data.data.mesAnio);
       cargarDatos();
     } else mostrarMensaje(data.error, "error");
   };
 
-  const cerrarMesActual = async () => {
-    if (!puedeEditar) return;
-    if (!mesActivo) return;
-    if (!confirm("¿Seguro que deseas cerrar este ciclo presupuestario?")) return;
+  const cambiarEstadoMes = async (estado: "ABIERTO" | "CERRADO") => {
+    if (!puedeEditar || !mesVisto) return;
+    if (estado === "CERRADO" && !confirm(`¿Seguro que deseas cerrar ${nombreMes(mesVisto.mesAnio)}?`)) return;
     const data = await solicitarServicioTecnico("/api/servicio-tecnico/meses", {
-      method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: mesActivo.id, estado: "CERRADO" })
+      method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: mesVisto.id, estado })
     });
-
-    if (data.success) { mostrarMensaje("Mes cerrado.", "success"); cargarDatos(); }
-    else mostrarMensaje(data.error, "error");
+    if (!data.success) return mostrarMensaje(data.error, "error");
+    mostrarMensaje(estado === "CERRADO" ? "Mes cerrado." : "Mes reabierto. Ya puedes completar sus registros.", "success");
+    cambiarMes(mesVisto.mesAnio);
+    await cargarDatos();
   };
 
   // --- OPERACIONES: REPARACIONES ---
   const guardarReparacion = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!(editandoId ? puedeEditar : puedeCrear)) return;
+    if (guardando || !(editandoId ? puedeEditar : puedeCrear)) return;
     if (!mesActivo) return mostrarMensaje("⚠️ ALERTA: Debes abrir un mes primero.", "error");
 
-    const payload = { ...formReparacion, mesId: mesActivo.id, id: editandoId };
+    if (formReparacion.pagado) solicitudCobro.current ??= crypto.randomUUID();
+    const payload = { ...formReparacion, mesId: mesActivo.id, id: editandoId, solicitudId: solicitudCobro.current };
+    setGuardando(true);
     const data = await solicitarServicioTecnico("/api/servicio-tecnico/reparaciones", {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload)
     });
-
+    setGuardando(false);
 
     if (data.success) {
-      mostrarMensaje(editandoId ? "Corrección guardada" : "Reparación registrada", "success");
-      setFormReparacion({ fecha: new Date().toISOString().split('T')[0], cliente: "", equipoId: "", descripcion: "", comprobante: "", valorGastado: "", valorRecuperado: "" });
+      mostrarMensaje(editandoId ? "Corrección guardada" : formReparacion.pagado ? "Reparación registrada y cobrada" : "Reparación registrada", "success");
+      solicitudCobro.current = null;
+      setFormReparacion(formVacio(fechaEnMes(mesActivo.mesAnio)));
       setEditandoId(null);
       cargarDatos();
     } else mostrarMensaje(data.error, "error");
@@ -237,17 +254,17 @@ export default function ServicioTecnicoClient({ puedeCrear, puedeEditar, puedeEl
   const cargarParaEditar = (rep: Reparacion) => {
     if (!puedeEditar) return;
     if (rep.mes.estado !== "ABIERTO") return mostrarMensaje("Reabre el mes de este registro antes de editarlo.", "error");
-    setMesActivo(rep.mes);
+    setMesFiltro(rep.mes.mesAnio);
     setTabActiva("REGISTRO");
     setEditandoId(rep.id);
     setFormReparacion({
-      fecha: rep.fecha.split("T")[0],
+      ...formVacio(rep.fecha.split("T")[0]),
       cliente: rep.cliente,
       equipoId: rep.equipoId.toString(),
       descripcion: rep.descripcion || "",
       comprobante: rep.comprobante || "",
       valorGastado: rep.valorGastado.toString(),
-      valorRecuperado: rep.valorRecuperado.toString()
+      valorACobrar: rep.valorACobrar === null ? "" : String(rep.valorACobrar)
     });
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -260,73 +277,6 @@ export default function ServicioTecnicoClient({ puedeCrear, puedeEditar, puedeEl
     if (!data.success) return mostrarMensaje(data.error, "error");
     mostrarMensaje("Registro eliminado", "success");
     cargarDatos();
-  };
-
-  // --- CEREBRO EXCEL (DOBLE HOJA) ---
-  const exportarExcelGerencial = async () => {
-
-
-    if (filtradas.length === 0) return mostrarMensaje("No hay datos en este rango para exportar.", "error");
-
-    // HOJA 1: FINANZAS POR MES
-    const mesesEnRango = Array.from(new Set(filtradas.map(r => r.mes.mesAnio)));
-    const dataFinanzas = mesesEnRango.map(mesStr => {
-      const repDelMes = filtradas.filter(r => r.mes.mesAnio === mesStr);
-      const infoMes = repDelMes[0].mes;
-      const gasto = repDelMes.reduce((acc, r) => acc + r.valorGastado, 0);
-      const recuperado = repDelMes.reduce((acc, r) => acc + r.valorRecuperado, 0);
-      const neto = recuperado - gasto;
-      return {
-        "Mes": mesStr,
-        "Presupuesto Asignado ($)": infoMes.presupuesto,
-        "Total Gastado ($)": gasto,
-        "Total Cobrado ($)": recuperado,
-        "Rendimiento Neto ($)": neto,
-        "Estado": neto > 0 ? "GANANCIA" : neto < 0 ? "PÉRDIDA" : "EMPATE",
-        "% Presupuesto Consumido": (infoMes.presupuesto ? (gasto / infoMes.presupuesto) * 100 : 0).toFixed(2) + "%"
-      };
-    });
-    const equiposMap = new Map<string, { fallas: number; gastoTotal: number; recuperadoTotal: number }>();
-    filtradas.forEach(r => {
-      const eq = r.equipo.nombre;
-      if (!equiposMap.has(eq)) equiposMap.set(eq, { fallas: 0, gastoTotal: 0, recuperadoTotal: 0 });
-      const stats = equiposMap.get(eq)!;
-      stats.fallas += 1;
-      stats.gastoTotal += r.valorGastado;
-      stats.recuperadoTotal += r.valorRecuperado;
-    });
-
-    const dataProductos = Array.from(equiposMap.entries())
-      .map(([nombre, stats]) => ({
-        "Equipo / Producto": nombre,
-        "N° de Fallas": stats.fallas,
-        "Costo Drenado ($)": stats.gastoTotal,
-        "Dinero Recuperado ($)": stats.recuperadoTotal,
-        "Impacto Neto ($)": stats.recuperadoTotal - stats.gastoTotal
-      }))
-      .sort((a, b) => b["N° de Fallas"] - a["N° de Fallas"]);
-    const { Workbook } = await import("exceljs");
-    const workbook = new Workbook();
-    const agregarHoja = (nombre: string, filas: Record<string, unknown>[]) => {
-      const hoja = workbook.addWorksheet(nombre);
-      if (!filas.length) return;
-      hoja.columns = Object.keys(filas[0]).map(key => ({ header: key, key, width: 26 }));
-      filas.forEach(fila => hoja.addRow(fila));
-      hoja.getRow(1).font = { bold: true, color: { argb: "FFFFFFFF" } };
-      hoja.getRow(1).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF001F3F" } };
-    };
-    agregarHoja("Resumen Financiero", dataFinanzas);
-    agregarHoja("Ranking Productos", dataProductos);
-    agregarHoja("Registros del período", filtradas.map(r => ({ Fecha: r.fecha.slice(0,10), Mes: r.mes.mesAnio, Cliente: r.cliente, Producto: r.equipo.nombre, Detalle: r.descripcion, Comprobante: r.comprobante, Gastado: r.valorGastado, Cobrado: r.valorRecuperado, Neto: r.resultadoNeto })));
-    const buffer = await workbook.xlsx.writeBuffer();
-    const url = URL.createObjectURL(new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
-    const enlace = document.createElement("a");
-    enlace.href = url;
-    enlace.download = `Reporte_Servicio_Tecnico_${mesFiltro || `${fechaDesde}_al_${fechaHasta}`}.xlsx`;
-    enlace.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-
-    mostrarMensaje("Excel descargado con resumen, productos y registros.", "success");
   };
 
   return (
@@ -377,53 +327,39 @@ export default function ServicioTecnicoClient({ puedeCrear, puedeEditar, puedeEl
             <button onClick={() => setTabActiva("REPORTES")} className={`px-5 py-2.5 rounded-lg text-xs font-black uppercase tracking-wider flex items-center gap-2 transition-all ${tabActiva === "REPORTES" ? "bg-[#001F3F] text-white shadow-md" : "text-slate-500 hover:text-[#001F3F]"}`}><BarChart3 size={16}/> Reportes</button>
           </div>
         </div>
-        <div className="flex items-center gap-2 flex-wrap">
-            <label className="text-xs">Mes contable:
-              <select aria-label="Filtrar por mes" value={mesFiltro} onChange={e => setMesFiltro(e.target.value)} className="bg-slate-50 border border-slate-200 p-2 rounded-lg ml-2">
-                <option value="">Rango de fechas</option>
-                {opcionesMes.map(m => <option key={m} value={m}>{m}</option>)}
-              </select>
-            </label>
-            <span className="text-xs font-bold text-slate-600 uppercase tracking-wider">Desde:</span>
-            <input type="date" value={fechaDesde} onChange={e => { setFechaDesde(e.target.value); setMesFiltro(""); }} className="bg-slate-50 border border-slate-200 p-2 rounded-lg text-xs font-mono text-[#001F3F] outline-none focus:border-[#FFB800] "/>
-            <span className="text-xs font-bold text-slate-600 uppercase tracking-wider">Hasta:</span>
-            <input type="date" value={fechaHasta} onChange={e => { setFechaHasta(e.target.value); setMesFiltro(""); }}className="bg-slate-50 border border-slate-200 p-2 rounded-lg text-xs font-mono text-[#001F3F] outline-none focus:border-[#FFB800] "/>
-        </div>
       </div>
+      <section aria-label="Mes en consulta" className="bg-white border border-slate-200 p-4 rounded-3xl flex flex-wrap items-center gap-3">
+        <label className="flex items-center gap-2 text-xs font-black uppercase tracking-widest text-slate-600"><CalendarDays size={18} className="text-[#FFB800]"/> Mes
+          <select value={mesFiltro} onChange={e => cambiarMes(e.target.value)} className="bg-slate-50 border border-slate-200 p-3 rounded-xl text-sm font-bold normal-case tracking-normal text-[#001F3F] outline-none focus:border-[#FFB800]">
+            {opcionesMes.map(m => <option key={m} value={m}>{nombreMes(m)} · {estadoMes(m)}</option>)}
+            <option value="">Rango de fechas personalizado</option>
+          </select>
+        </label>
+        {!mesFiltro && <>
+          <label className="text-xs font-bold text-slate-600">Desde <input type="date" value={fechaDesde} onChange={e => { setFechaDesde(e.target.value); setTodosPendientes(false); }} className="ml-1 bg-slate-50 border border-slate-200 p-3 rounded-xl text-xs font-mono text-[#001F3F] outline-none focus:border-[#FFB800]"/></label>
+          <label className="text-xs font-bold text-slate-600">Hasta <input type="date" value={fechaHasta} onChange={e => { setFechaHasta(e.target.value); setTodosPendientes(false); }} className="ml-1 bg-slate-50 border border-slate-200 p-3 rounded-xl text-xs font-mono text-[#001F3F] outline-none focus:border-[#FFB800]"/></label>
+        </>}
+        {tabActiva === "REGISTRO" && <>
+          {mesVisto && <span className={`px-3 py-2 rounded-xl text-xs font-black uppercase tracking-wider ${mesActivo ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'}`}>{mesActivo ? "Abierto" : "Cerrado · solo consulta"}</span>}
+          <div className="flex flex-wrap gap-3 md:ml-auto">
+            {mesActivo && <button disabled={!puedeEditar} onClick={() => cambiarEstadoMes("CERRADO")} className="px-4 py-3 rounded-xl text-xs font-bold bg-red-600 hover:bg-red-500 text-white disabled:opacity-40">Cerrar este mes</button>}
+            {mesVisto && !mesActivo && <button disabled={!puedeEditar} onClick={() => cambiarEstadoMes("ABIERTO")} className="px-4 py-3 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white disabled:opacity-40">Reabrir este mes</button>}
+            <button disabled={!puedeCrear} onClick={abrirModalMes} className="px-4 py-3 rounded-xl text-xs font-bold border border-slate-200 hover:bg-slate-50 disabled:opacity-40">{mesFiltro && !mesVisto ? "Asignar presupuesto a este mes" : "Asignar nuevo mes"}</button>
+          </div>
+        </>}
+      </section>
+      {tabActiva !== "REPORTES" && <section className="bg-white border border-slate-200 p-4 rounded-3xl space-y-3">
+        <div className="flex flex-wrap gap-3">
+          <input aria-label="Buscar registros" placeholder={tabActiva === "EMPRESA" ? "Concepto, proveedor o comprobante..." : "Cliente, reparación, producto o comprobante..."} value={busqueda} onChange={e => setBusqueda(e.target.value)} className="bg-slate-50 border border-slate-200 p-3 rounded-xl text-sm flex-1" />
+          {tabActiva === "REGISTRO" && <><select aria-label="Estado de cobro" value={estadoFiltro} onChange={e => setEstadoFiltro(e.target.value)} className="bg-slate-50 border border-slate-200 p-3 rounded-xl text-sm"><option value="">Todos los estados</option>{['Pendiente','Abono parcial','Pagado','Por definir importe','Sin cobro autorizado'].map(x => <option key={x}>{x}</option>)}</select><select aria-label="Producto" value={productoFiltro} onChange={e => setProductoFiltro(e.target.value)} className="bg-slate-50 border border-slate-200 p-3 rounded-xl text-sm"><option value="">Todos los productos</option>{equipos.map(x => <option key={x.id} value={x.id}>{x.nombre}</option>)}</select></>}
+          <button onClick={() => { setBusqueda(""); setEstadoFiltro(""); setProductoFiltro(""); setCategoriaFiltro(""); setComprobanteFiltro(""); setProveedorFiltro(""); setImporteMinimo(""); setImporteMaximo(""); setTodosPendientes(false); }} className="px-4 py-2 rounded-xl border text-xs font-bold">Limpiar filtros</button>
+        </div>
+        {tabActiva === "REGISTRO" ? <><button aria-pressed={todosPendientes} onClick={() => { setTodosPendientes(!todosPendientes); setEstadoFiltro(""); }} className="px-4 py-2 border rounded-xl text-xs font-bold aria-pressed:bg-[#001F3F] aria-pressed:text-white">Pendientes de todos los meses</button><p className="text-xs text-slate-500">{filtradas.length} reparaciones. Las tarjetas muestran el fondo general del período, sin filtros de cliente o producto. Cobros recibidos: {formatearMoneda(recuperadoMes)}. Sin arrastre de saldos.</p></> : <details><summary className="cursor-pointer text-xs font-bold">Más filtros de Empresa</summary><div className="flex flex-wrap gap-3 mt-3"><select aria-label="Categoría" value={categoriaFiltro} onChange={e => setCategoriaFiltro(e.target.value)} className="border rounded-xl p-3"><option value="">Todas las categorías</option>{[...new Set(gastosEmpresa.map(g => g.categoria))].map(c => <option key={c}>{c}</option>)}</select><select aria-label="Comprobante" value={comprobanteFiltro} onChange={e => setComprobanteFiltro(e.target.value)} className="border rounded-xl p-3"><option value="">Todos los comprobantes</option><option value="sin">Sin comprobante</option><option value="con">Con comprobante</option></select><select aria-label="Proveedor" value={proveedorFiltro} onChange={e=>setProveedorFiltro(e.target.value)} className="border rounded-xl p-3"><option value="">Todos los proveedores</option>{[...new Set(gastosEmpresa.map(g=>g.proveedor).filter((p):p is string=>!!p))].map(p=><option key={p}>{p}</option>)}</select><input aria-label="Importe mínimo" placeholder="Importe mínimo" type="number" min="0" step="0.01" value={importeMinimo} onChange={e=>setImporteMinimo(e.target.value)} className="border rounded-xl p-3"/><input aria-label="Importe máximo" placeholder="Importe máximo" type="number" min="0" step="0.01" value={importeMaximo} onChange={e=>setImporteMaximo(e.target.value)} className="border rounded-xl p-3"/></div></details>}
+      </section>}
       {!mesFiltro && !rangoValido && <p className="text-red-600">Selecciona un rango de fechas válido.</p>}
+      {tabActiva === "REGISTRO" && errorOperativo && <p role="alert">No se pudieron cargar las reparaciones. <button onClick={cargarDatos} className="underline">Reintentar</button></p>}
       {tabActiva === "REGISTRO" && (
         <div className="space-y-8 animate-in fade-in duration-300">
-          <div className="flex flex-wrap items-center gap-3">
-            <select aria-label="Mes operativo" value={mesActivo?.id || ""} onChange={e => { setMesActivo(meses.find(m => m.id === Number(e.target.value)) || null); setEditandoId(null); }} className="bg-slate-50 border border-slate-200 rounded-xl p-3 text-sm">
-              <option value="">Selecciona mes abierto</option>
-              {meses.filter(m => m.estado === "ABIERTO").map(m => <option key={m.id} value={m.id}>{m.mesAnio}</option>)}
-            </select>
-            <button disabled={!puedeCrear} onClick={() => setMostrarModalMes(true)} className="text-sm text-[#001F3F]">Asignar nuevo mes</button>
-            <select aria-label="Mes cerrado para reabrir" value={mesSeleccionado} onChange={e => setMesSeleccionado(e.target.value)} className="bg-slate-50 border border-slate-200 rounded-xl p-3 text-sm">
-              <option value="">Mes cerrado...</option>
-              {meses.filter(m => m.estado === "CERRADO").map(m => <option key={m.id} value={m.id}>{m.mesAnio}</option>)}
-            </select>
-            <button disabled={!mesSeleccionado || !puedeEditar} onClick={reabrirMes} className="text-sm text-emerald-700 disabled:opacity-40">Reabrir mes</button>
-            {mesActivo ? (
-              <div className="bg-green-500/10 border border-green-500/20 px-4 py-2 rounded-2xl flex items-center gap-3">
-                <div className="w-3 h-3 rounded-full bg-green-500 animate-pulse"/>
-                <div>
-                  <p className="text-[10px] uppercase font-black text-emerald-700 tracking-wider">Mes Operativo: {mesActivo.mesAnio}</p>
-                  <p className="text-xs font-mono font-bold text-[#001F3F]">Presupuesto Asignado</p>
-                </div>
-                <button disabled={!puedeEditar} onClick={cerrarMesActual} className="ml-4 text-xs bg-red-600 hover:bg-red-500 text-[#001F3F] px-3 py-1.5 rounded-xl font-bold transition-all">Cerrar Mes</button>
-              </div>
-            ) : (
-              <div className="bg-red-500/10 border border-red-500/20 px-4 py-2 rounded-2xl flex items-center gap-3">
-              <div className="w-3 h-3 rounded-full bg-red-500"/>
-              <div>
-                <p className="text-[10px] uppercase font-black text-red-600 tracking-wider">Sin Presupuesto</p>
-                <p className="text-xs font-bold text-neutral-300">Abre un mes para registrar</p>
-              </div>
-              <button disabled={!puedeCrear} onClick={() => setMostrarModalMes(true)} className="ml-2 text-xs bg-[#001F3F] text-white hover:bg-[#003366] text-[#001F3F] px-4 py-1.5 rounded-xl font-bold transition-all">Asignar Fondo</button>
-            </div>
-            )}
-          </div>
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
             <div className="bg-white border border-slate-200 p-6 rounded-3xl shadow-sm">
               <p className="text-[10px] uppercase font-black text-slate-600 tracking-widest flex items-center gap-2 mb-2"><Target size={14}/> Presupuesto de los meses del período</p>
@@ -438,18 +374,24 @@ export default function ServicioTecnicoClient({ puedeCrear, puedeEditar, puedeEl
               <p className={`text-3xl font-mono font-black ${saldoDisponible <= 0 ? 'text-red-500 animate-pulse' : 'text-emerald-600'}`}>{formatearMoneda(saldoDisponible)}</p>
             </div>
             <div className={`border p-6 rounded-3xl shadow-sm ${rendimientoNeto > 0 ? 'bg-emerald-50 border-emerald-200' : rendimientoNeto < 0 ? 'bg-red-50 border-red-200' : 'bg-white border-slate-200'}`}>
-              <p className="text-[10px] uppercase font-black text-slate-600 tracking-widest flex items-center gap-2 mb-2"><Activity size={14}/> Rendimiento Neto</p>
+              <p className="text-[10px] uppercase font-black text-slate-600 tracking-widest flex items-center gap-2 mb-2"><Activity size={14}/> Balance de flujo</p>
               <p className={`text-3xl font-mono font-black ${rendimientoNeto > 0 ? 'text-emerald-600' : rendimientoNeto < 0 ? 'text-red-600' : 'text-[#001F3F]'}`}>
                  {rendimientoNeto > 0 ? '+' : ''}{formatearMoneda(rendimientoNeto)}
               </p>
             </div>
           </div>
-          <div className={`border rounded-3xl p-6 md:p-8 shadow-sm relative transition-all ${editandoId ? 'bg-blue-50 border-blue-200' : 'bg-white border-slate-200'}`}>
+          {!mesActivo ? (
+            <p className="bg-white border border-slate-200 rounded-3xl p-6 text-sm text-slate-600 flex items-center gap-3"><Lock size={18} className="shrink-0 text-slate-400"/> {
+              !mesFiltro ? "Estás viendo un rango de fechas. Selecciona un mes abierto para registrar reparaciones."
+              : mesVisto ? `${nombreMes(mesFiltro)} está cerrado: puedes consultar su información. Para registrar o corregir reparaciones, usa «Reabrir este mes».`
+              : `${nombreMes(mesFiltro)} no tiene presupuesto asignado. Asígnalo para empezar a registrar reparaciones.`
+            }</p>
+          ) : <div className={`border rounded-3xl p-6 md:p-8 shadow-sm relative transition-all ${editandoId ? 'bg-blue-50 border-blue-200' : 'bg-white border-slate-200'}`}>
             <h2 className="text-xl font-black text-[#001F3F] flex items-center gap-2 mb-6"><FileText className={editandoId ? "text-blue-500" : "text-[#FFB800]"}/> {editandoId ? "Modo Edición" : "Nueva Reparación"}</h2>
             <form onSubmit={guardarReparacion} className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5 items-end">
               <div>
                 <label className="text-xs font-black text-slate-600 uppercase tracking-widest block mb-2">Fecha</label>
-                <input required type="date" value={formReparacion.fecha} onChange={e => setFormReparacion({...formReparacion, fecha: e.target.value})} className="w-full bg-slate-50 border border-slate-200 p-4 rounded-xl text-[#001F3F] outline-none focus:border-[#FFB800] font-mono text-sm "/>
+                <input required type="date" value={formReparacion.fecha} onChange={e => setFormReparacion({...formReparacion, fecha: e.target.value, fechaCobro: formReparacion.fechaCobro === formReparacion.fecha ? e.target.value : formReparacion.fechaCobro})} className="w-full bg-slate-50 border border-slate-200 p-4 rounded-xl text-[#001F3F] outline-none focus:border-[#FFB800] font-mono text-sm "/>
               </div>
               <div>
                 <label className="text-xs font-black text-slate-600 uppercase tracking-widest block mb-2">Cliente / Sucursal</label>
@@ -483,176 +425,61 @@ export default function ServicioTecnicoClient({ puedeCrear, puedeEditar, puedeEl
                 <input required type="number" min="0" max="999999999" step="0.01" value={formReparacion.valorGastado} onChange={e => setFormReparacion({...formReparacion, valorGastado: e.target.value})} className="w-full bg-slate-50 border border-slate-200 p-4 rounded-xl text-red-600 font-mono text-lg font-black text-right outline-none focus:border-red-500"/>
               </div>
               <div>
-                <label className="text-xs font-black text-slate-600 uppercase tracking-widest block mb-2">Cobrado ($)</label>
-                <input required type="number" min="0" max="999999999" step="0.01" value={formReparacion.valorRecuperado} onChange={e => setFormReparacion({...formReparacion, valorRecuperado: e.target.value})} className="w-full bg-slate-50 border border-slate-200 p-4 rounded-xl text-emerald-600 font-mono text-lg font-black text-right outline-none focus:border-emerald-500"/>
+                <label className="text-xs font-black text-slate-600 uppercase tracking-widest block mb-2">{formReparacion.pagado ? "Total cobrado ($)" : "Total a cobrar ($) / opcional"}</label>
+                <input required={formReparacion.pagado} type="number" min={formReparacion.pagado ? "0.01" : "0"} max="999999999" step="0.01" value={formReparacion.valorACobrar} onChange={e => setFormReparacion({...formReparacion, valorACobrar: e.target.value})} className="w-full bg-slate-50 border border-slate-200 p-4 rounded-xl text-emerald-600 font-mono text-lg font-black text-right outline-none focus:border-emerald-500"/>
               </div>
 
-              <div className="lg:col-span-4 flex gap-4 mt-2">
-                <button type="submit" disabled={!mesActivo || !(editandoId ? puedeEditar : puedeCrear)} className={`flex-1 py-4 text-slate-600 rounded-xl font-black text-sm uppercase tracking-widest transition-all shadow-sm ${!mesActivo ? 'bg-slate-200 border text-slate-400 cursor-not-allowed' : editandoId ? 'bg-blue-600 hover:bg-blue-500' : 'bg-[#001F3F] text-white hover:bg-[#003366]'}`}>
-                  {editandoId ? "Guardar Corrección" : mesActivo ? "Registrar Reparación" : "⚠️ Abre un mes para registrar"}
+              {!editandoId && <div className={`md:col-span-2 lg:col-span-4 border rounded-2xl p-4 grid gap-4 md:grid-cols-3 md:items-end ${formReparacion.pagado ? 'bg-emerald-50 border-emerald-200' : 'bg-slate-50 border-slate-200'}`}>
+                <label className="flex items-start gap-3 cursor-pointer md:self-center">
+                  <input type="checkbox" checked={formReparacion.pagado} onChange={e => setFormReparacion({...formReparacion, pagado: e.target.checked})} className="mt-0.5 h-5 w-5 accent-emerald-600"/>
+                  <span><span className="block text-sm font-black">Ya está pagado / cobrado</span><span className="block text-xs text-slate-600">{formReparacion.pagado ? "El cobro total se registrará junto con la reparación." : "Si no lo marcas, registra el cobro después en «Cobros / detalle»."}</span></span>
+                </label>
+                {formReparacion.pagado && <>
+                  <label className="text-xs font-bold text-slate-600">Fecha en que se cobró<input required type="date" max={hoy()} value={formReparacion.fechaCobro} onChange={e => setFormReparacion({...formReparacion, fechaCobro: e.target.value})} className="mt-2 w-full bg-white border border-slate-200 p-3 rounded-xl text-sm font-mono text-[#001F3F] outline-none focus:border-emerald-500"/></label>
+                  <label className="text-xs font-bold text-slate-600">Referencia del cobro (opcional)<input type="text" maxLength={191} value={formReparacion.comprobanteCobro} onChange={e => setFormReparacion({...formReparacion, comprobanteCobro: e.target.value})} className="mt-2 w-full bg-white border border-slate-200 p-3 rounded-xl text-sm font-mono text-[#001F3F] outline-none focus:border-emerald-500"/></label>
+                </>}
+              </div>}
+              <div className="md:col-span-2 lg:col-span-4 flex gap-4 mt-2">
+                <button type="submit" disabled={guardando || !(editandoId ? puedeEditar : puedeCrear)} className={`flex-1 py-4 text-white rounded-xl font-black text-sm uppercase tracking-widest transition-all shadow-sm disabled:opacity-40 disabled:cursor-not-allowed ${editandoId ? 'bg-blue-600 hover:bg-blue-500' : 'bg-[#001F3F] hover:bg-[#003366]'}`}>
+                  {guardando ? "Guardando..." : editandoId ? "Guardar Corrección" : formReparacion.pagado ? "Registrar Reparación y Cobro" : "Registrar Reparación"}
                 </button>
-                {editandoId && <button type="button" onClick={() => { setEditandoId(null); setFormReparacion({ fecha: new Date().toISOString().split('T')[0], cliente: "", equipoId: "", descripcion: "", comprobante: "", valorGastado: "", valorRecuperado: "" }); }} className="px-8 py-4 bg-slate-100 hover:bg-slate-200 text-[#001F3F] rounded-xl font-black text-sm uppercase tracking-widest">Cancelar</button>}
+                {editandoId && <button type="button" onClick={() => { setEditandoId(null); setFormReparacion(formVacio(fechaEnMes(mesFiltro))); }} className="px-8 py-4 bg-slate-100 hover:bg-slate-200 text-[#001F3F] rounded-xl font-black text-sm uppercase tracking-widest">Cancelar</button>}
               </div>
             </form>
-          </div>
+          </div>}
 
         </div>
       )}
 
+      {tabActiva === "EMPRESA" && errorEmpresa && <p role="alert">{errorEmpresa} <button className="underline" onClick={cargarEmpresa}>Reintentar</button></p>}
+      {tabActiva === "EMPRESA" && cargandoEmpresa && <p>Cargando gastos...</p>}
       {tabActiva === "EMPRESA" && !cargandoEmpresa && !errorEmpresa &&
         <RegistroEmpresa gastos={gastosFiltrados} guardar={guardarGasto} {...{ puedeCrear, puedeEditar, puedeEliminar }} />}
-      {tabActiva === "REPORTES" && <nav className="flex flex-wrap gap-3" aria-label="Tipo de reporte">
-        <button aria-pressed={!reporteEmpresa} className="rounded-lg border bg-white px-4 py-2 text-sm font-bold aria-pressed:bg-slate-200" onClick={() => setReporteEmpresa(false)}>Operativo</button>
-        <button aria-pressed={reporteEmpresa} className="rounded-lg border bg-white px-4 py-2 text-sm font-bold aria-pressed:bg-slate-200" onClick={() => setReporteEmpresa(true)}>Empresa y consolidado</button>
-      </nav>}
-      {(tabActiva === "EMPRESA" || (tabActiva === "REPORTES" && reporteEmpresa)) && (errorEmpresa
-        ? <p role="alert">{errorEmpresa} <button className="underline" onClick={cargarEmpresa}>Reintentar</button></p>
-        : cargandoEmpresa && <p>Cargando gastos de empresa…</p>)}
-      {tabActiva === "REPORTES" && reporteEmpresa && errorOperativo && <p role="alert">No se pudo cargar Operativo para el consolidado. <button className="underline" onClick={cargarDatos}>Reintentar</button></p>}
-      {tabActiva === "REPORTES" && reporteEmpresa && !cargandoEmpresa && !errorEmpresa && !errorOperativo &&
-        <ReporteEmpresa gastos={gastosFiltrados} operativo={filtradas.map(r => ({ mes: r.mes.mesAnio, valor: r.valorGastado }))} />}
-
-      {tabActiva === "REPORTES" && !reporteEmpresa && (
-        <div className="space-y-8 animate-in fade-in duration-300">
-
-          <div className="flex justify-between items-center">
-            <h2 className="text-xl font-black text-[#001F3F] uppercase tracking-widest flex items-center gap-2"><BarChart3 size={24}/> Panel de Inteligencia</h2>
-            <button onClick={exportarExcelGerencial} className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black uppercase tracking-widest px-6 py-3 rounded-xl flex items-center gap-2 transition-all shadow-sm shadow-emerald-950/20">
-              <FileSpreadsheet size={16}/> <span>Exportar Excel Consolidado</span>
-            </button>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-            <div className="bg-white border border-slate-200 p-6 rounded-3xl shadow-sm">
-              <p className="text-[10px] uppercase font-black text-slate-600 tracking-widest flex items-center gap-2 mb-2"><Target size={14}/> Presupuesto de los meses del período</p>
-              <p className="text-3xl font-mono font-black text-[#001F3F]">{formatearMoneda(presupuestoPeriodo)}</p>
-            </div>
-            <div className="bg-white border border-slate-200 p-6 rounded-3xl shadow-sm">
-              <p className="text-[10px] uppercase font-black text-slate-600 tracking-widest flex items-center gap-2 mb-2"><DollarSign size={14}/> Gasto Bruto</p>
-              <p className="text-3xl font-mono font-black text-red-600">{formatearMoneda(gastoBrutoMes)}</p>
-            </div>
-            <div className={`border p-6 rounded-3xl shadow-sm transition-colors ${saldoDisponible <= 0 ? 'bg-red-50 border-red-200' : 'bg-white border-slate-200'}`}>
-              <p className="text-[10px] uppercase font-black text-slate-600 tracking-widest flex items-center gap-2 mb-2"><CheckCircle size={14}/> Saldo Disponible</p>
-              <p className={`text-3xl font-mono font-black ${saldoDisponible <= 0 ? 'text-red-500 animate-pulse' : 'text-emerald-600'}`}>{formatearMoneda(saldoDisponible)}</p>
-            </div>
-            <div className={`border p-6 rounded-3xl shadow-sm ${rendimientoNeto > 0 ? 'bg-emerald-50 border-emerald-200' : rendimientoNeto < 0 ? 'bg-red-50 border-red-200' : 'bg-white border-slate-200'}`}>
-              <p className="text-[10px] uppercase font-black text-slate-600 tracking-widest flex items-center gap-2 mb-2"><Activity size={14}/> Rendimiento Neto</p>
-              <p className={`text-3xl font-mono font-black ${rendimientoNeto > 0 ? 'text-emerald-600' : rendimientoNeto < 0 ? 'text-red-600' : 'text-[#001F3F]'}`}>
-                 {rendimientoNeto > 0 ? '+' : ''}{formatearMoneda(rendimientoNeto)}
-              </p>
-            </div>
-          </div>
-          <p className="text-xs text-slate-500">{mesFiltro ? `Mes contable: ${mesFiltro}` : `Fechas: ${fechaDesde} al ${fechaHasta}`} · {filtradas.length} registros. El presupuesto corresponde a los meses completos incluidos.</p>
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-
-            {/* BLOQUE A: FINANZAS POR MES */}
-            <div className="bg-white border border-slate-200 rounded-3xl overflow-hidden shadow-sm flex flex-col">
-              <div className="p-6 bg-slate-50 border-b border-slate-200">
-                <h3 className="text-sm font-black uppercase tracking-widest text-slate-600 flex items-center gap-2"><DollarSign className="text-[#FFB800]" size={16}/> Consolidado Financiero Mensual</h3>
-                <p className="text-xs text-slate-600 mt-2">Rentabilidad agrupada por mes contable.</p>
-              </div>
-              <div className="overflow-x-auto overflow-y-auto max-h-[400px] custom-scrollbar">
-                <table className="w-full text-left whitespace-nowrap text-xs">
-                  <thead className="bg-slate-50 text-slate-600 font-bold uppercase text-[11px] sticky top-0 border-b border-slate-200 z-10 tracking-widest">
-                    <tr><th className="p-4">Mes (Carpeta)</th><th className="p-4 text-right">Gastado</th><th className="p-4 text-right">Neto Mensual</th></tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 font-medium">
-                    {(() => {
-
-                      if (filtradas.length === 0) return <tr><td colSpan={3} className="p-12 text-center text-slate-400 font-bold">Sin datos.</td></tr>;
-
-                      const mesesMap = new Map<string, { gasto: number; neto: number }>();
-                      filtradas.forEach(r => {
-                        const m = r.mes.mesAnio;
-                        if (!mesesMap.has(m)) mesesMap.set(m, { gasto: 0, neto: 0 });
-                        mesesMap.get(m)!.gasto += r.valorGastado;
-                        mesesMap.get(m)!.neto += r.resultadoNeto;
-                      });
-                      return Array.from(mesesMap.entries()).map(([mes, stats]) => (
-                        <tr key={mes} className="hover:bg-slate-50 transition-colors">
-                          <td className="p-4 font-black text-[#001F3F]">{mes}</td>
-                          <td className="p-4 text-right font-mono text-slate-600">{formatearMoneda(stats.gasto)}</td>
-                          <td className="p-4 text-right">
-                            <span className={`px-2 py-1 rounded font-mono font-black ${stats.neto > 0 ? 'text-emerald-600 bg-emerald-500/10' : stats.neto < 0 ? 'text-red-600 bg-red-500/10' : 'text-slate-500'}`}>
-                              {stats.neto > 0 ? '+' : ''}{formatearMoneda(stats.neto)}
-                            </span>
-                          </td>
-                        </tr>
-                      ));
-                    })()}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-            <div className="bg-white border border-slate-200 rounded-3xl overflow-hidden shadow-sm flex flex-col">
-              <div className="p-6 bg-slate-50 border-b border-slate-200">
-                <h3 className="text-sm font-black uppercase tracking-widest text-slate-600 flex items-center gap-2"><Target className="text-[#FFB800]" size={16}/> Ranking de Fallas por Equipo</h3>
-                <p className="text-xs text-slate-600 mt-1">Top de productos con mayor recurrencia de daños.</p>
-              </div>
-              <div className="overflow-x-auto overflow-y-auto max-h-[400px] custom-scrollbar">
-                <table className="w-full text-left whitespace-nowrap text-xs">
-                  <thead className="bg-slate-50 text-slate-600 font-bold uppercase text-[11px] sticky top-0 border-b border-slate-200 z-10 tracking-widest">
-                    <tr><th className="p-4">N°</th><th className="p-4">Equipo / Producto</th><th className="p-4 text-center">Reparaciones</th><th className="p-4 text-right text-red-600">Costo Consumido</th><th className="p-4 text-right">Cobrado</th><th className="p-4 text-right">Neto</th></tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 font-medium">
-                    {(() => {
-
-                      if (filtradas.length === 0) return <tr><td colSpan={6} className="p-12 text-center text-slate-400 font-bold">Sin datos.</td></tr>;
-
-                      const equiposMap = new Map<string, { fallas: number; costo: number; cobrado: number }>();
-                      filtradas.forEach(r => {
-                        const eq = r.equipo.nombre;
-                        if (!equiposMap.has(eq)) equiposMap.set(eq, { fallas: 0, costo: 0, cobrado: 0 });
-                        equiposMap.get(eq)!.fallas += 1;
-                        equiposMap.get(eq)!.costo += r.valorGastado;
-                        equiposMap.get(eq)!.cobrado += r.valorRecuperado;
-                      });
-
-                      const ranking = Array.from(equiposMap.entries()).sort((a, b) => b[1].fallas - a[1].fallas);
-
-                      return ranking.map(([nombre, stats], idx) => (
-                        <tr key={nombre} className="hover:bg-slate-50 transition-colors">
-                          <td className="p-4 font-black text-slate-600">{idx + 1}</td>
-                          <td className="p-4 font-bold text-[#001F3F]">{nombre}</td>
-                          <td className="p-4 text-center font-mono text-[#001F3F]">{stats.fallas}</td>
-                          <td className="p-4 text-right font-mono text-red-600/80">{formatearMoneda(stats.costo)}</td>
-                          <td className="p-4 text-right font-mono text-emerald-600">{formatearMoneda(stats.cobrado)}</td>
-                          <td className="p-4 text-right font-mono">{formatearMoneda(stats.cobrado - stats.costo)}</td>
-                        </tr>
-                      ));
-                    })()}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-
-          </div>
-        </div>
-      )}
-      {tabActiva !== "EMPRESA" && (
+      {tabActiva === "REPORTES" && <PanelServicioTecnico cargandoEmpresa={cargandoEmpresa} reparaciones={reparaciones} meses={meses} gastos={gastosEmpresa} desde={fechaDesde} hasta={fechaHasta} mesFiltro={mesFiltro} errorEmpresa={errorEmpresa} errorOperativo={errorOperativo} gestionar={setGestionId} />}
+      {gestionId !== null && reparaciones.find(r => r.id === gestionId) && <GestionCobro reparacion={reparaciones.find(r => r.id === gestionId)!} puedeCrear={puedeCrear} puedeEditar={puedeEditar} cerrar={() => setGestionId(null)} actualizar={cargarDatos} />}
+      {tabActiva === "REGISTRO" && (
           <div className="bg-white border border-slate-200 rounded-3xl overflow-hidden shadow-sm flex flex-col">
-            <div className="p-4 bg-slate-50 border-b border-slate-200"><h3 className="text-sm font-black uppercase tracking-widest text-slate-600">Registros del Período Filtrado</h3></div>
+            <div className="p-4 bg-slate-50 border-b border-slate-200"><h3 className="text-sm font-black uppercase tracking-widest text-slate-600">{todosPendientes ? "Pendientes de todos los meses" : mesFiltro ? `Registros de ${nombreMes(mesFiltro)}` : "Registros del rango de fechas"}</h3></div>
             <div className="overflow-x-auto overflow-y-auto max-h-[400px] custom-scrollbar">
               <table className="w-full text-left whitespace-nowrap text-xs">
                 <thead className="bg-slate-50 text-slate-600 font-bold uppercase text-[11px] sticky top-0 border-b border-slate-200 z-10 tracking-widest">
-                  <tr><th className="p-4">Fecha</th><th className="p-4">Cliente / Producto</th><th className="p-4">Detalle / Fac</th><th className="p-4 text-right text-red-600">Gastado</th><th className="p-4 text-right text-emerald-600">Cobrado</th><th className="p-4 text-right">Neto Real</th><th className="p-4 text-center">Acciones</th></tr>
+                  <tr><th className="p-4">Fecha</th><th className="p-4">Cliente / Producto</th><th className="p-4">Detalle / Fac</th><th className="p-4 text-right text-red-600">Gastado</th><th className="p-4 text-right text-emerald-600">Cobrado</th><th className="p-4 text-right">Estado / Pendiente</th><th className="p-4 text-center">Acciones</th></tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 font-medium">
                   {(() => {
 
-                    if (filtradas.length === 0) return <tr><td colSpan={7} className="p-12 text-center text-slate-400 font-bold">No hay registros en este rango de fechas.</td></tr>;
+                    if (filtradas.length === 0) return <tr><td colSpan={7} className="p-12 text-center text-slate-400 font-bold">No hay registros para esta selección.</td></tr>;
                     return filtradas.map((r: Reparacion) => {
-                      const isGanancia = r.estadoRentabilidad === "GANANCIA";
-                      const isPerdida = r.estadoRentabilidad === "PERDIDA";
+
                       return (
                         <tr key={r.id} className={`transition-colors hover:bg-slate-50 ${editandoId === r.id ? 'bg-blue-50' : ''}`}>
                           <td className="p-4 font-mono text-slate-600">{r.fecha.split("T")[0]}</td>
                           <td className="p-4"><p className="font-bold text-[#001F3F]">{r.cliente}</p><p className="text-[11px] uppercase text-slate-600 mt-0.5">{r.equipo?.nombre}</p></td>
                           <td className="p-4 max-w-[200px] truncate text-slate-600"><p className="truncate" title={r.descripcion || undefined}>{r.descripcion || "—"}</p>{r.comprobante && <p className="text-[10px] font-mono text-[#001F3F] mt-0.5">FAC: {r.comprobante}</p>}</td>
                           <td className="p-4 text-right font-mono font-bold text-red-600">{formatearMoneda(r.valorGastado)}</td>
-                          <td className="p-4 text-right font-mono font-bold text-emerald-600">{formatearMoneda(r.valorRecuperado)}</td>
-                          <td className="p-4 text-right"><span className={`px-3 py-1 rounded-lg font-mono font-black tracking-wider ${isGanancia ? 'bg-emerald-500/10 text-emerald-600' : isPerdida ? 'bg-red-500/20 text-red-600' : 'bg-slate-100 text-slate-500'}`}>{isGanancia ? '+' : ''}{formatearMoneda(r.resultadoNeto)}</span></td>
-                          <td className="p-4 text-center flex justify-center gap-2">
+                          <td className="p-4 text-right font-mono font-bold text-emerald-600">{formatearMoneda(recibido(r))}</td>
+                          <td className="p-4 text-right"><span className={`px-3 py-1 rounded-lg font-mono font-black tracking-wider ${estadoCobro(r) === 'Pagado' ? 'bg-emerald-500/10 text-emerald-600' : 'bg-slate-100 text-slate-600'}`}>{estadoCobro(r)} / {pendiente(r) === null ? 'Por definir' : formatearMoneda(pendiente(r)!)}</span></td>
+                          <td className="p-4 text-center flex justify-center gap-2"><button onClick={() => setGestionId(r.id)} className="p-2 bg-white border border-slate-200 hover:bg-emerald-50 rounded-xl text-emerald-700">Cobros / detalle</button>
                             <button aria-label="Editar reparación" disabled={!puedeEditar} onClick={() => cargarParaEditar(r)} className="p-2 bg-white border border-slate-200 hover:bg-blue-50 rounded-xl text-blue-600 transition-colors"><Edit2 size={14}/></button>
                             <button aria-label="Eliminar reparación" disabled={!puedeEliminar} onClick={() => eliminarReparacion(r.id)} className="p-2 bg-white border border-slate-200 hover:bg-red-50 rounded-xl text-red-600 transition-colors"><Trash2 size={14}/></button>
                           </td>

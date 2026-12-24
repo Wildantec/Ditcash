@@ -335,6 +335,7 @@ model MesServicioTecnico {
   estado          String   @default("ABIERTO") // "ABIERTO" o "CERRADO"
 
   // Relación: Un mes contiene varias reparaciones
+  cobros          CobroServicioTecnico[]
   reparaciones    ReparacionServicioTecnico[]
 
   creadoEn        DateTime @default(now())
@@ -352,6 +353,11 @@ model ReparacionServicioTecnico {
   comprobante     String?  // N° de factura de los repuestos (Opcional)
   valorGastado    Float    // Lo que costó la reparación
   valorRecuperado Float    @default(0) // Lo que se le cobró al cliente
+  valorACobrar    Decimal? @db.Decimal(12, 2)
+  motivoSinCobro  String? @db.Text
+  fechaSinCobro   DateTime?
+  cobros          CobroServicioTecnico[]
+  ajustes         AjusteCobroServicioTecnico[]
   resultadoNeto   Float    // valorRecuperado - valorGastado
   estadoRentabilidad String // "GANANCIA", "PERDIDA" o "EMPATE"
   mesId           Int
@@ -383,4 +389,33 @@ model GastoEmpresa {
 
   @@index([fecha])
   @@map("gastos_empresa")
+}
+
+model CobroServicioTecnico {
+  id Int @id @default(autoincrement())
+  reparacionId Int
+  reparacion ReparacionServicioTecnico @relation(fields: [reparacionId], references: [id])
+  mesId Int
+  mes MesServicioTecnico @relation(fields: [mesId], references: [id])
+  solicitudId String @unique
+  fecha DateTime @db.Date
+  importe Decimal @db.Decimal(12, 2)
+  anuladoEn DateTime?
+  motivoAnulacion String? @db.Text
+  usuarioAnulacionId Int?
+  comprobante String?
+  creadoEn DateTime @default(now())
+  @@index([fecha, mesId])
+  @@index([reparacionId])
+}
+
+model AjusteCobroServicioTecnico {
+  id Int @id @default(autoincrement())
+  reparacionId Int
+  reparacion ReparacionServicioTecnico @relation(fields: [reparacionId], references: [id])
+  usuarioId Int
+  anterior Json
+  nuevo Json
+  creadoEn DateTime @default(now())
+  @@index([reparacionId, creadoEn])
 }
