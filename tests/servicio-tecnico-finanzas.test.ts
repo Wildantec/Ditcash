@@ -72,3 +72,17 @@ test('authorized uncollected margin is not reported as expected profit or as com
  assert.equal(resultadoDirectoEsperado(r),-40);
  assert.equal(costoAsumido(r),40);
 });
+
+test('converting a historic receipt keeps total and status and moves it to the chosen month', () => {
+  const historico: ReparacionFinanciera = { ...base, valorGastado: 80, valorRecuperado: 80, valorACobrar: 80, cobros: [] };
+  const confirmado: ReparacionFinanciera = { ...base, valorGastado: 80, valorRecuperado: 0, valorACobrar: 80, cobros: [{ id: 1, reparacionId: 1, mesId: 2, fecha: '2027-01-10', importe: 80, comprobante: null }] };
+  assert.equal(recibido(historico), 80);
+  assert.equal(recibido(confirmado), recibido(historico));
+  assert.equal(estadoCobro(confirmado), 'Pagado');
+  assert.equal(estadoCobro(historico), estadoCobro(confirmado));
+  assert.equal(resumenPeriodo([historico], 400, '2027-01-01', '2027-01-31').disponible, 400);
+  assert.equal(resumenPeriodo([confirmado], 400, '2027-01-01', '2027-01-31').disponible, 480);
+  assert.equal(resumenPeriodo([historico], 400, '2027-01-01', '2027-01-31').cobrado, 0);
+  assert.equal(resumenPeriodo([confirmado], 400, '2027-01-01', '2027-01-31').cobrado, 80);
+  assert.deepEqual(resumenPeriodo([confirmado], 400, '2026-12-01', '2026-12-31'), resumenPeriodo([historico], 400, '2026-12-01', '2026-12-31'));
+});

@@ -76,6 +76,23 @@ export async function servicioTecnicoAPI(req: Request, recurso: Recurso) {
         const reparacion = await tx.reparacionServicioTecnico.findUnique({ where: { id: idValido(body.reparacionId) }, include: { cobros: true } })
         exigir(reparacion, 'Reparación no encontrada')
         const recibido = Math.round((reparacion.valorRecuperado + reparacion.cobros.filter(c => !c.anuladoEn).reduce((a, c) => a + Number(c.importe), 0)) * 100) / 100
+        if (metodo === 'POST' && body.confirmarHistorico === true) {
+          // El importe sale del dato guardado, nunca de la petición, y se pone en 0 en la misma transacción para no contarlo dos veces.
+          const importe = Math.round(reparacion.valorRecuperado * 100) / 100
+          exigir(importe > 0, 'La reparación no tiene un cobro histórico por confirmar')
+          const recepcion = await recepcionCobro(tx, body.fecha)
+          const cobro = await tx.cobroServicioTecnico.create({ data: { solicitudId: body.solicitudId, reparacionId: reparacion.id, ...recepcion, importe, comprobante: texto(body.comprobante || '') || null } })
+          await tx.reparacionServicioTecnico.update({ where: { id: reparacion.id }, data: { valorRecuperado: 0 } })
+          const condiciones = { valorACobrar: reparacion.valorACobrar === null ? null : Number(reparacion.valorACobrar), motivoSinCobro: reparacion.motivoSinCobro, fechaSinCobro: reparacion.fechaSinCobro?.toISOString() ?? null }
+          await tx.ajusteCobroServicioTecnico.create({
+            data: {
+              reparacionId: reparacion.id, usuarioId: usuario.id,
+              anterior: condiciones,
+              nuevo: { ...condiciones, historicoConfirmado: { importe, fecha: body.fecha } }
+            }
+          })
+          return cobro
+        }
         if (metodo === 'PATCH') {
           const valorACobrar = body.valorACobrar === '' || body.valorACobrar === null ? null : dinero(body.valorACobrar)
           exigir(valorACobrar === null || valorACobrar >= recibido, 'El importe a cobrar no puede ser menor a lo recibido')
