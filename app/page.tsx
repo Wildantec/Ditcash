@@ -52,7 +52,7 @@ export default function Home() {
     } catch (error: any) {
       Swal.fire({
         title: '<span style="font-size:16px; font-weight:bold; text-transform:uppercase; color:#001F3F;">FALLO DE CONEXIÓN</span>',
-        text: 'Error de comunicación. Revise los logs de Docker.',
+        text: 'Error de comunicación. Inténtelo de nuevo en unos minutos.',
         icon: 'warning',
         confirmButtonColor: '#001F3F',
         confirmButtonText: 'ENTENDIDO'
