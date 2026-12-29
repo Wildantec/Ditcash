@@ -30,16 +30,24 @@
 
 Abrir [http://localhost:3000](http://localhost:3000) en el navegador.
 
-## Producción sin contenedores
+## Producción
+
+Hasta el cambio a PostgreSQL, producción sigue con la versión anterior:
+
+- URL: https://ditcash.ditec-ec.com
+- Servicio de systemd `ditcash`, en `/var/www/ditcash`, con Node.js 22 y MariaDB.
+- La app escucha en `127.0.0.1:3003`, detrás de Nginx y Apache.
+- Las credenciales están en `/etc/ditcash/` y no se publican en GitHub.
+- Los respaldos automáticos se guardan en `/var/backups/ditcash/` a las 02:30 de Ecuador.
+
+La versión nueva se instala al lado, como servicio `ditcash-pg`. No se usa Docker. Los pasos para ensayar, hacer el cambio, volver atrás y desplegar después están en [docs/despliegue-vps.md](docs/despliegue-vps.md).
+
+Consultar el estado y los registros:
 
 ```bash
-npm ci
-npm run db:deploy
-npm run build
-npm start -- -p 3001
+systemctl status ditcash
+journalctl -u ditcash -n 50 --no-pager
 ```
-
-Para la preparación completa del servidor (VPS), ver `docs/despliegue-vps.md`.
 
 ## Migrar datos desde MySQL
 
