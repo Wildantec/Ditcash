@@ -1,24 +1,65 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Ditcash
 
-## Getting Started
+> **Aviso:** esta versión no funciona con MySQL. Usa PostgreSQL. No desplegar en el servidor antes de migrar su base de datos (ver "Migrar datos desde MySQL").
 
-First, run the development server:
+## Requisitos
+
+- Node.js 20.9 o superior
+- PostgreSQL 16 o superior
+
+## Instalación (desarrollo)
+
+1. Copiar `.env.example` a `.env` y completar los valores reales. El archivo `.env` no se sube al repositorio.
+2. Instalar dependencias:
+
+   ```bash
+   npm ci
+   ```
+
+3. Aplicar las migraciones de Prisma sobre la base PostgreSQL:
+
+   ```bash
+   npm run db:deploy
+   ```
+
+4. Iniciar el servidor de desarrollo:
+
+   ```bash
+   npm run dev
+   ```
+
+Abrir [http://localhost:3000](http://localhost:3000) en el navegador.
+
+## Producción sin contenedores
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm ci
+npm run db:deploy
+npm run build
+npm start -- -p 3001
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Para la preparación completa del servidor (VPS), ver `docs/despliegue-vps.md`.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Migrar datos desde MySQL
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Para pasar los datos de la base MySQL anterior a PostgreSQL:
+
+1. Definir `MYSQL_URL` en `.env` con la conexión a la base MySQL de origen. `DATABASE_URL` debe apuntar a la base PostgreSQL de destino.
+2. Confirmar que la base PostgreSQL de destino está vacía.
+3. Ejecutar:
+
+   ```bash
+   npm run db:migrar-mysql
+   ```
+
+Respaldar la base MySQL antes de ejecutar la migración.
+
+## Pruebas
+
+```bash
+npm test
+```
 
 ## Roles, permisos y sesiones administrativas
 
@@ -30,7 +71,7 @@ Antes de iniciar la aplicación, configura `AUTH_SECRET` en el entorno con un se
 openssl rand -base64 48
 ```
 
-Guarda el resultado en el `.env` del servidor, no en el repositorio. En despliegues con Docker Compose, define también `AUTH_SECRET` en ese archivo para que Compose lo pase al contenedor. Después del cambio a sesiones firmadas, los usuarios administrativos deberán iniciar sesión de nuevo.
+Guarda el resultado en el `.env` del servidor, no en el repositorio. Después del cambio a sesiones firmadas, los usuarios administrativos deberán iniciar sesión de nuevo.
 
 Para vincular usuarios antiguos con sus registros `Role` e importar las matrices heredadas sin sobrescribir permisos no vacíos ya configurados en la base, primero respalda la base y el archivo de permisos. Luego ejecuta una vez:
 
@@ -44,26 +85,8 @@ Si no se define `LEGACY_PERMISSIONS_PATH`, el comando lee `data/permisos.json` d
 
 El módulo de Facturación usa `Role.permisos` con la clave `facturacion`. Asigna al rol los permisos de visualizar, crear y editar desde Seguridad Corp.; el menú y las rutas del servidor respetan esos permisos.
 
-El módulo agrega las tablas `semanas_comerciales` y `evaluaciones_vendedores`. En el despliegue, respalda primero la base MySQL y verifica que `DATABASE_URL` apunte al servidor correcto. Como el repositorio no mantiene migraciones Prisma, aplica el cambio desde el proyecto actualizado:
+El módulo agrega las tablas `semanas_comerciales` y `evaluaciones_vendedores`. Las migraciones del esquema están en `prisma/migrations`. En el despliegue, respalda primero la base PostgreSQL, verifica que `DATABASE_URL` apunte al servidor correcto y aplica las migraciones:
 
 ```bash
-npx prisma db push
-npx prisma generate
+npm run db:deploy
 ```
-
-El cambio previsto añade las tablas de Facturación y sus claves foráneas. `db push` compara todo el esquema, así que comprueba su salida y no continúes si propone modificar o borrar algo fuera de esas tablas nuevas. La imagen Docker regenera Prisma Client al construirse.
-
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
