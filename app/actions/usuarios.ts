@@ -5,6 +5,7 @@ import { asegurarFichaVendedor } from '@/lib/ficha-vendedor'
 import { revalidatePath } from 'next/cache'
 import bcrypt from 'bcryptjs'
 import { getCurrentUser, permissionsAreWithinGrant, userHasPermission } from '@/lib/authorization'
+import { igualSinMayusculas } from '@/lib/texto-insensible'
 
 export async function getCurrentUserAccessAction() {
   const usuario = await getCurrentUser()
@@ -66,7 +67,7 @@ export async function crearUsuarioAction(data: {
     }
     
     const usuarioExistente = await prisma.user.findFirst({
-      where: { OR: [{ username: usernameLimpio }, { cedula: cedulaLimpia }] }
+      where: { OR: [{ username: igualSinMayusculas(usernameLimpio) }, { cedula: cedulaLimpia }] }
     });
 
     if (usuarioExistente) {

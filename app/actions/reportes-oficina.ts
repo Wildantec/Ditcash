@@ -3,6 +3,7 @@
 import { prisma } from '@/lib/prisma'
 import * as ExcelJS from 'exceljs'
 import { currentUserHasPermission } from '@/lib/authorization'
+import { igualSinMayusculas } from '@/lib/texto-insensible'
 
 interface FiltrosExcel {
   vendedor?: string
@@ -31,7 +32,7 @@ export async function exportarFacturasCombustibleExcel(filtros: FiltrosExcel) {
 
     if (filtros.vendedor && filtros.vendedor.trim() !== '') {
       whereClause.user = {
-        nombre: filtros.vendedor.trim().toUpperCase()
+        nombre: igualSinMayusculas(filtros.vendedor.trim().toUpperCase())
       }
     }
 

@@ -10,10 +10,13 @@
     "start": "next start",
     "lint": "eslint",
     "test:prisma": "node --import tsx --test tests/prisma-client.test.ts",
-    "migrate:roles": "tsx prisma/migrate-role-permissions.ts"
+    "test": "node --import tsx --test tests/*.test.ts",
+    "migrate:roles": "tsx prisma/migrate-role-permissions.ts",
+    "db:deploy": "prisma migrate deploy",
+    "db:migrar-mysql": "tsx scripts/migrar-mysql-a-postgres.ts"
   },
   "dependencies": {
-    "@prisma/config": "^7.7.0",
+    "@prisma/client": "^5.15.0",
     "@supabase/supabase-js": "^2.103.0",
     "bcryptjs": "^3.0.3",
     "browser-image-compression": "^2.0.2",
@@ -25,13 +28,13 @@
     "jwt-decode": "^4.0.0",
     "lucide-react": "^0.577.0",
     "next": "16.4.2",
+    "prisma": "^5.15.0",
     "react": "19.2.3",
     "react-dom": "19.2.3",
     "react-draggable": "^4.7.0",
     "sweetalert2": "^11.26.24"
   },
   "devDependencies": {
-    "@prisma/client": "^5.15.0",
     "@tailwindcss/postcss": "^4.2.2",
     "@types/bcryptjs": "^2.4.6",
     "@types/node": "^20.19.39",
@@ -41,8 +44,8 @@
     "dotenv-cli": "^11.0.0",
     "eslint": "^9",
     "eslint-config-next": "16.4.2",
+    "mysql2": "^3.27.0",
     "postcss": "^8.5.9",
-    "prisma": "^5.15.0",
     "tailwindcss": "^4.2.2",
     "tsx": "^4.21.0",
     "typescript": "^5"

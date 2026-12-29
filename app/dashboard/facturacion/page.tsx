@@ -19,7 +19,7 @@ export default async function FacturacionPage() {
     prisma.vendedor.findMany({
       where: vendedorActivo,
       select: { id: true, nombre: true, apellido: true },
-      orderBy: [{ nombre: 'asc' }, { apellido: 'asc' }]
+      orderBy: [{ nombre: 'asc' }, { apellido: { sort: 'asc', nulls: 'first' } }]
     })
   ])
 

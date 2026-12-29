@@ -5,6 +5,7 @@ import { getCurrentUser } from '@/lib/authorization'
 import { tienePermiso, type PermisoModulo } from '@/lib/permisos'
 import { auditar, fijarCalificaciones, permisosEspeciales } from '@/lib/facturacion-control'
 import { semanaCerrada } from '@/lib/facturacion-pendientes'
+import { transaccionSerializable } from '@/lib/transaccion-serializable'
 
 const denegado = () => NextResponse.json({ error: 'Acceso denegado.' }, { status: 403 })
 
@@ -30,16 +31,16 @@ export async function GET(request: Request) {
   const paginaSolicitada = Number(filtros.get('pagina'))
   const where: Prisma.AuditoriaFacturacionWhereInput = { AND: [
     ...(Number.isInteger(reapertura) && reapertura > 0 && reapertura <= 2147483647 ? [{ OR: [
-      { id: reapertura }, { reaperturaId: reapertura }, { detalle: { path: '$.reaperturaDestino', equals: reapertura } }
+      { id: reapertura }, { reaperturaId: reapertura }, { detalle: { path: ['reaperturaDestino'], equals: reapertura } }
     ] }] : []),
     ...(busqueda ? [{ OR: [
-      { semana: { contains: busqueda } }, { vendedor: { contains: busqueda } },
-      { usuario: { contains: busqueda } }, { accion: { contains: busqueda } },
+      { semana: { contains: busqueda, mode: 'insensitive' as const } }, { vendedor: { contains: busqueda, mode: 'insensitive' as const } },
+      { usuario: { contains: busqueda, mode: 'insensitive' as const } }, { accion: { contains: busqueda, mode: 'insensitive' as const } },
       ...['referencia', 'novedad', 'destino', 'motivo'].map(campo =>
-        ({ detalle: { path: '$.' + campo, string_contains: busqueda } })),
+        ({ detalle: { path: [campo], string_contains: busqueda } })),
       ...(/^#?\d{1,9}$/.test(busqueda) ? [
         { id: Number(busqueda.replace('#', '')) },
-        { detalle: { path: '$.pendiente', equals: Number(busqueda.replace('#', '')) } }
+        { detalle: { path: ['pendiente'], equals: Number(busqueda.replace('#', '')) } }
       ] : [])
     ] }] : [])
   ] }
@@ -78,13 +79,13 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: 'Indica una novedad de hasta 1000 caracteres.' }, { status: 400 })
   }
   try {
-    const resultado = await prisma.$transaction(async tx => {
+    const resultado = await transaccionSerializable(async tx => {
       const semana = await tx.semanaComercial.findUniqueOrThrow({ where: { id } })
       if ((!abrir && !semana.reaperturaId) || semanaCerrada(semana) !== abrir || semana.reaperturaId !== body.reaperturaId) throw new Error('Estado distinto')
       const registro = await auditar(tx, usuario, semana, abrir ? 'Reapertura' : 'Cierre', abrir ? { novedad } : {})
       await fijarCalificaciones(tx, semana.id)
       return tx.semanaComercial.update({ where: { id }, data: { cierreManual: !abrir, reaperturaId: abrir ? registro.id : null } })
-    }, { isolationLevel: 'Serializable', timeout: 30000 })
+    }, { timeout: 30000 })
     return NextResponse.json(resultado)
   } catch (error) {
     console.error('Cambio de estado de semana', error)
