@@ -2,6 +2,7 @@ import { auditar, fijarCalificaciones } from '@/lib/facturacion-control'
 import { Prisma } from '@prisma/client'
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
+import { transaccionSerializable } from '@/lib/transaccion-serializable'
 import { getCurrentUser } from '@/lib/authorization'
 import { puedeGestionarFacturacion } from '@/lib/facturacion-acceso'
 
@@ -64,7 +65,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ success: false, error: 'La fecha de inicio no puede ser posterior a la fecha de fin.' }, { status: 400 })
     }
 
-    const resultado = await prisma.$transaction(async tx => {
+    const resultado = await transaccionSerializable(async tx => {
       const traslapada = await tx.semanaComercial.findFirst({
         where: { fechaInicio: { lte: fechaFin }, fechaFin: { gte: fechaInicio } }
       })
@@ -86,7 +87,7 @@ export async function POST(request: Request) {
       }
       const semanas = await tx.semanaComercial.findMany({ orderBy: { fechaInicio: 'desc' } })
       return { semana, semanas }
-    }, { isolationLevel: 'Serializable', timeout: 30000 })
+    }, { timeout: 30000 })
     if (!resultado.semana) return NextResponse.json({ success: false, error: resultado.error }, { status: 409 })
     return NextResponse.json({ success: true, data: resultado.semana, semanas: resultado.semanas }, { status: 201 })
   } catch (error) {

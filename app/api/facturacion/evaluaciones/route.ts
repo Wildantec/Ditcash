@@ -6,6 +6,7 @@ import { getCurrentUser } from '@/lib/authorization'
 import { puedeGestionarFacturacion } from '@/lib/facturacion-acceso'
 import { auditar, incluirEvaluacion } from '@/lib/facturacion-control'
 import { semanaCerrada, validarTotalesRegularizados } from '@/lib/facturacion-pendientes'
+import { transaccionSerializable } from '@/lib/transaccion-serializable'
 
 export async function GET(request: Request) {
   try {
@@ -92,7 +93,7 @@ export async function POST(request: Request) {
     if (!semanaExiste) {
       return NextResponse.json({ success: false, error: 'La semana seleccionada ya no existe.' }, { status: 404 })
     }
-    const evaluacion = await prisma.$transaction(async (transaction) => {
+    const evaluacion = await transaccionSerializable(async (transaction) => {
       const semana = await transaction.semanaComercial.findUniqueOrThrow({ where: { id: semanaId } })
       if (semanaCerrada(semana)) throw new Error('SEMANA_CERRADA')
       const vendedor = await transaction.vendedor.findUnique({
@@ -146,7 +147,7 @@ export async function POST(request: Request) {
         data: { semanaId, vendedorId, ...values },
         include: incluirEvaluacion
       })
-    }, { isolationLevel: 'Serializable' })
+    })
 
     return NextResponse.json({ success: true, data: evaluacion })
   } catch (error) {

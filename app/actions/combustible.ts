@@ -6,6 +6,7 @@ import { revalidatePath } from 'next/cache'
 import { currentUserHasPermission, getCurrentUser } from '@/lib/authorization'
 import { usuarioActivo } from '@/lib/usuario-activo'
 import { validarServicio } from '@/lib/control-aceite'
+import { transaccionSerializable } from '@/lib/transaccion-serializable'
 
 async function validarAccionSesion(moduloId: string, accion: 'ver' | 'crear' | 'editar' | 'eliminar') {
   return currentUserHasPermission(moduloId, accion)
@@ -353,7 +354,7 @@ export async function registrarMantenimientoAction(data: {
 
     validarServicio(data)
     const fecha = new Date(data.fechaFactura)
-    const registro = await prisma.$transaction(async tx => {
+    const registro = await transaccionSerializable(async tx => {
       const vehiculo = await tx.vehiculo.findUnique({
         where: { placa: data.placa.trim().toUpperCase() },
         include: { asignaciones: { where: { fechaFin: null }, include: { user: true } } }
@@ -413,7 +414,7 @@ export async function registrarMantenimientoAction(data: {
         choferEnEseMomento: (vehiculo.asignaciones[0]?.user?.nombre || 'SIN ASIGNAR').toUpperCase(),
         observaciones: data.descripcion.toUpperCase().trim()
       }, include: { vehiculo: { include: { asignaciones: { where: { fechaFin: null }, include: { user: true } } } } } })
-    }, { isolationLevel: 'Serializable' })
+    })
 
     revalidatePath('/dashboard/combustible/vehiculos')
     revalidatePath('/dashboard/control-flota')
@@ -428,13 +429,13 @@ export async function actualizarIntervaloAceiteAction(vehiculoId: number, interv
   try {
     if (!await validarAccionSesion('vehiculos', 'editar')) return { success: false, error: 'No tienes permiso para editar el intervalo.' }
     if (!Number.isSafeInteger(intervalo) || intervalo <= 0) return { success: false, error: 'Ingresa un intervalo entero mayor a cero.' }
-    await prisma.$transaction(async tx => {
+    await transaccionSerializable(async tx => {
       const vehiculo = await tx.vehiculo.findUniqueOrThrow({ where: { id: vehiculoId } })
       await tx.vehiculo.update({ where: { id: vehiculoId }, data: {
         intervaloAlerta: intervalo,
         alertaMantenimiento: vehiculo.kmActual - vehiculo.kmUltimoAceite >= intervalo
       } })
-    }, { isolationLevel: 'Serializable' })
+    })
     revalidatePath('/dashboard/combustible/vehiculos')
     revalidatePath('/dashboard/control-flota')
     revalidatePath('/dashboard')

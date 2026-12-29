@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server'
 import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { getCurrentUser, userHasPermission, AccionPermiso } from '@/lib/authorization'
+import { transaccionSerializable } from '@/lib/transaccion-serializable'
 
 type Recurso = 'meses' | 'equipos' | 'reparaciones' | 'gastos-empresa' | 'cobros'
 class DatosServicioTecnicoInvalidos extends Error { }
@@ -54,7 +55,7 @@ export async function servicioTecnicoAPI(req: Request, recurso: Recurso) {
     const body = metodo === 'DELETE' ? {} : await req.json()
     const accion: AccionPermiso = metodo === 'DELETE' ? 'eliminar' : metodo === 'PATCH' || (recurso === 'reparaciones' && body.id) ? 'editar' : 'crear'
     if (!userHasPermission(usuario, 'servicio_tecnico', accion)) return NextResponse.json({ success: false, error: 'Sin permiso para esta operación' }, { status: 403 })
-    const data = await prisma.$transaction(async tx => {
+    const data = await transaccionSerializable(async tx => {
       if (recurso === 'cobros') {
         exigir(metodo === 'POST' || metodo === 'PATCH', 'Operación no permitida')
         if (metodo === 'PATCH' && body.cobroId) {
@@ -177,7 +178,7 @@ export async function servicioTecnicoAPI(req: Request, recurso: Recurso) {
         await tx.cobroServicioTecnico.create({ data: { solicitudId: body.solicitudId, reparacionId: registro.id, ...recepcion, importe: valorACobrar, comprobante: texto(body.comprobanteCobro || '') || null } })
       }
       return registro
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable })
+    })
     return NextResponse.json({ success: true, data })
   } catch (error) {
     console.error('Servicio técnico:', error)

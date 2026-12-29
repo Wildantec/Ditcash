@@ -6,6 +6,7 @@ import { getCurrentUser } from '@/lib/authorization'
 import { puedeGestionarFacturacion } from '@/lib/facturacion-acceso'
 import { auditar, incluirEvaluacion } from '@/lib/facturacion-control'
 import { calificacionFacturacion, semanaCerrada, validarDatosPendiente, validarPendiente } from '@/lib/facturacion-pendientes'
+import { transaccionSerializable } from '@/lib/transaccion-serializable'
 
 function respuestaError(error: unknown) {
   if (error instanceof Prisma.PrismaClientKnownRequestError && ['P2034', 'P2002'].includes(error.code)) return NextResponse.json({ success: false, error: 'La evaluación cambió mientras guardabas. Recarga e inténtalo de nuevo.' }, { status: 409 })
@@ -30,7 +31,7 @@ export async function POST(request: Request) {
     if (!porId && ![semanaId, vendedorId].every(id => Number.isSafeInteger(id) && id > 0 && id <= 2147483647)) {
       throw new Error('Selecciona una semana y un vendedor válidos.')
     }
-    const data = await prisma.$transaction(async tx => {
+    const data = await transaccionSerializable(async tx => {
       const existente = await tx.evaluacionVendedor.findUnique({
         where: evaluacionId === null ? { semanaId_vendedorId: { semanaId, vendedorId } } : { id: evaluacionId },
         include: incluirEvaluacion
@@ -52,7 +53,7 @@ export async function POST(request: Request) {
       return tx.evaluacionVendedor.update({
         where: { id: evaluacion.id }, data: { revision: { increment: 1 } }, include: incluirEvaluacion
       })
-    }, { isolationLevel: 'Serializable' })
+    })
     if (!data) return NextResponse.json({ success: false, error: 'Sin permiso para registrar pendientes en esta evaluación.' }, { status: 403 })
     return NextResponse.json({ success: true, data })
   } catch (error) { return respuestaError(error) }
@@ -65,7 +66,7 @@ export async function PATCH(request: Request) {
     const body = await request.json()
     const id = Number(body?.id)
     if (!Number.isSafeInteger(id) || id <= 0) throw new Error('El pendiente no es válido.')
-    const resultado = await prisma.$transaction(async tx => {
+    const resultado = await transaccionSerializable(async tx => {
       const pendiente = await tx.pendienteFacturacion.findUnique({
         where: { id }, include: { evaluacion: { include: incluirEvaluacion } }
       })
@@ -141,7 +142,7 @@ export async function PATCH(request: Request) {
         totalVentas: { antes: destino.totalVentas, despues: totalVentas }
       }, vendedor)
       return { data: origenActualizado ?? actualizada, destino: traslado ? actualizada : null }
-    }, { isolationLevel: 'Serializable' })
+    })
     return NextResponse.json({ success: true, ...resultado })
   } catch (error) { return respuestaError(error) }
 }
@@ -155,7 +156,7 @@ export async function DELETE(request: Request) {
     const body = await request.json()
     const id = Number(body?.id)
     if (!Number.isSafeInteger(id) || id <= 0 || id > 2147483647) throw new Error('El pendiente no es válido.')
-    const data = await prisma.$transaction(async tx => {
+    const data = await transaccionSerializable(async tx => {
       const pendiente = await tx.pendienteFacturacion.findUnique({
         where: { id }, include: { evaluacion: { include: { semana: true, vendedor: true } } }
       })
@@ -170,7 +171,7 @@ export async function DELETE(request: Request) {
       return tx.evaluacionVendedor.update({
         where: { id: pendiente.evaluacionId }, data: { revision: { increment: 1 } }, include: incluirEvaluacion
       })
-    }, { isolationLevel: 'Serializable' })
+    })
     return NextResponse.json({ success: true, data })
   } catch (error) { return respuestaError(error) }
 }
