@@ -33,6 +33,9 @@ export function GestionCobro({ reparacion: r, puedeCrear, puedeEditar, cerrar, a
   const [importe, setImporte] = useState('');
   const [solicitudId, setSolicitudId] = useState(() => crypto.randomUUID());
   const [comprobante, setComprobante] = useState('');
+  const [fechaHistorico, setFechaHistorico] = useState('');
+  const [referenciaHistorico, setReferenciaHistorico] = useState('');
+  const [solicitudHistorico] = useState(() => crypto.randomUUID());
   const [error, setError] = useState('');
   const [ocupado, setOcupado] = useState(false);
   const [anularId,setAnularId]=useState<number|null>(null);
@@ -52,9 +55,19 @@ export function GestionCobro({ reparacion: r, puedeCrear, puedeEditar, cerrar, a
     <p className="text-sm">{r.equipo.nombre} · Origen {r.mes.mesAnio} · {r.descripcion}</p>
     <p className="text-sm">Costo taller: <b>{moneda(r.valorGastado)}</b> · Recibido acumulado: <b>{moneda(recibido(r))}</b> · {estadoCobro(r)} · Pendiente: <b>{pendiente(r) === null ? 'Por definir' : moneda(pendiente(r)!)}</b></p>
     <p className="text-xs text-slate-500">Resultado directo recuperado: {moneda(recibido(r) - r.valorGastado)}. {resultadoDirectoEsperado(r)!==null && `Resultado esperado: ${moneda(resultadoDirectoEsperado(r)!)}.`}</p>
-    {r.valorRecuperado > 0 && <p className="bg-amber-50 border border-amber-200 p-3 rounded-xl text-sm">Histórico sin fecha confirmada: {moneda(r.valorRecuperado)}. Ya está incluido en el recibido acumulado; no vuelvas a registrarlo como cobro nuevo. No se asigna a ningún mes.</p>}
+    {r.valorRecuperado > 0 && <form className="bg-amber-50 border border-amber-200 p-4 rounded-3xl space-y-3 text-sm" onSubmit={e => { e.preventDefault(); void guardar('POST', { solicitudId: solicitudHistorico, confirmarHistorico: true, fecha: fechaHistorico, comprobante: referenciaHistorico }); }}>
+      <h3 className="font-black">Confirmar cobro histórico</h3>
+      <p>Cobro histórico sin fecha: {moneda(r.valorRecuperado)}. Ya cuenta en el recibido acumulado, pero no en el saldo de ningún mes. Indica qué día se recibió para pasarlo al historial.</p>
+      <fieldset disabled={!puedeCrear || ocupado} className="space-y-3 disabled:opacity-50">
+      <label className="block text-xs font-bold">Fecha real de recepción<input required className={campo} type="date" max={hoy()} value={fechaHistorico} onChange={e => setFechaHistorico(e.target.value)} /></label>
+      <label className="block text-xs font-bold">Comprobante / referencia (opcional)<input className={campo} maxLength={191} value={referenciaHistorico} onChange={e => setReferenciaHistorico(e.target.value)} /></label>
+      <p className="text-xs text-slate-500">Sumará {moneda(r.valorRecuperado)} al disponible del mes de esa fecha, que debe estar abierto.</p>
+      <button className="bg-[#001F3F] text-white px-4 py-3 rounded-xl text-xs font-black disabled:cursor-not-allowed">Confirmar fecha de cobro</button>
+      </fieldset>
+    </form>}
     <form className="space-y-3 border rounded-3xl p-4" onSubmit={e => { e.preventDefault(); void guardar('PATCH', { valorACobrar: total, sinCobro, motivo }); }}>
       <h3 className="font-black">Condiciones del cobro</h3><label className="block text-xs font-bold">Importe total al cliente (dejar vacío si aún no se conoce)<input className={campo} type="number" min={recibido(r)} max="999999999" step="0.01" value={total} onChange={e => setTotal(e.target.value)} /></label>
+      <p className="text-xs text-slate-500">Es lo que debe pagar el cliente. Guardarlo no registra dinero ni cambia el Saldo Disponible.</p>
       <label className="flex gap-2 text-sm"><input type="checkbox" checked={sinCobro} onChange={e => setSinCobro(e.target.checked)} />Saldo asumido por la empresa / sin cobro autorizado</label>
       {sinCobro && <label className="block text-xs font-bold">Motivo y autorización (obligatorio)<textarea required maxLength={2000} className={campo} value={motivo} onChange={e => setMotivo(e.target.value)} /></label>}
       <p className="text-xs text-slate-500">Cambiar las condiciones no modifica el gasto ni los cobros de meses cerrados. Una autorización excluye el saldo de la cartera, pero conserva su historial.</p>
@@ -71,9 +84,9 @@ export function GestionCobro({ reparacion: r, puedeCrear, puedeEditar, cerrar, a
       <button className="bg-[#001F3F] text-white px-4 py-3 rounded-xl text-xs font-black disabled:cursor-not-allowed">Registrar cobro</button>
       </fieldset>
     </form>
-    {error && <p role="status" className="text-sm font-bold">{error}</p>}
+    {error && <p role="status" className="sticky bottom-0 z-10 bg-white border border-slate-200 shadow-lg rounded-xl p-3 text-sm font-bold">{error}</p>}
     {anularId!==null&&<form className="border border-red-200 rounded-3xl p-4 space-y-3" onSubmit={e=>{e.preventDefault();void guardar('PATCH',{cobroId:anularId,motivo:motivoAnular});}}><label className="text-xs font-bold">Motivo obligatorio de anulación<textarea className={campo} required maxLength={2000} value={motivoAnular} onChange={e=>setMotivoAnular(e.target.value)}/></label><p className="text-xs">Se conserva el historial. Solo se puede anular si el mes del cobro está abierto.</p><button disabled={ocupado||!puedeEditar} className={boton}>Confirmar anulación</button><button type="button" className={boton} onClick={()=>setAnularId(null)}>Cancelar</button></form>}
-    {!!r.ajustes?.length && <details className="border rounded-3xl p-4"><summary className="cursor-pointer font-bold">Historial de condiciones y autorizaciones</summary><ul className="space-y-3 mt-3 text-xs">{r.ajustes.map(a => <li key={a.id}><b>{a.creadoEn.slice(0, 10)}</b> / Total al cliente: {a.nuevo.valorACobrar === null ? 'Por definir' : moneda(a.nuevo.valorACobrar)} / {a.nuevo.motivoSinCobro || 'Cobro al cliente'}</li>)}</ul></details>}
+    {!!r.ajustes?.length && <details className="border rounded-3xl p-4"><summary className="cursor-pointer font-bold">Historial de condiciones y autorizaciones</summary><ul className="space-y-3 mt-3 text-xs">{r.ajustes.map(a => <li key={a.id}>{a.nuevo.historicoConfirmado ? <><b>{a.creadoEn.slice(0, 10)}</b> / Cobro histórico de {moneda(a.nuevo.historicoConfirmado.importe)} confirmado con fecha {a.nuevo.historicoConfirmado.fecha}</> : <><b>{a.creadoEn.slice(0, 10)}</b> / Total al cliente: {a.nuevo.valorACobrar === null ? 'Por definir' : moneda(a.nuevo.valorACobrar)} / {a.nuevo.motivoSinCobro || 'Cobro al cliente'}</>}</li>)}</ul></details>}
     <Tabla titulo="Historial de cobros" columnas={['Fecha', 'Importe', 'Referencia', 'Estado']} filas={r.cobros.map(c => [c.fecha.slice(0, 10), moneda(Number(c.importe)), c.comprobante || '—',c.anuladoEn?`Anulado: ${c.motivoAnulacion}`:<button disabled={!puedeEditar||ocupado} className={boton} onClick={()=>setAnularId(c.id)}>Anular con motivo</button>])} />
   </section></div>;
 }

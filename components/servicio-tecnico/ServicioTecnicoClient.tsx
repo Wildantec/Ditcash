@@ -9,7 +9,7 @@ import { FileText, CheckCircle, Trash2, Edit2, DollarSign, Target, Activity, Bar
 
 export type Mes = { id: number; mesAnio: string; presupuesto: number; estado: string };
 type Equipo = { id: number; nombre: string; habilitado: boolean };
-export type Reparacion = { id: number; mesId: number; equipoId: number; fecha: string; cliente: string; descripcion: string | null; comprobante: string | null; valorGastado: number; valorRecuperado: number; resultadoNeto: number; estadoRentabilidad: string; valorACobrar: number | string | null; motivoSinCobro: string | null; fechaSinCobro: string | null; cobros: Cobro[]; ajustes: { id: number; creadoEn: string; anterior: {valorACobrar: number | null; motivoSinCobro: string | null; fechaSinCobro: string | null}; nuevo: {valorACobrar: number | null; motivoSinCobro: string | null; fechaSinCobro: string | null} }[]; mes: Mes; equipo: Equipo };
+export type Reparacion = { id: number; mesId: number; equipoId: number; fecha: string; cliente: string; descripcion: string | null; comprobante: string | null; valorGastado: number; valorRecuperado: number; resultadoNeto: number; estadoRentabilidad: string; valorACobrar: number | string | null; motivoSinCobro: string | null; fechaSinCobro: string | null; cobros: Cobro[]; ajustes: { id: number; creadoEn: string; anterior: {valorACobrar: number | null; motivoSinCobro: string | null; fechaSinCobro: string | null}; nuevo: {valorACobrar: number | null; motivoSinCobro: string | null; fechaSinCobro: string | null; historicoConfirmado?: {importe: number; fecha: string}} }[]; mes: Mes; equipo: Equipo };
 
 async function solicitarServicioTecnico(url: string, opciones?: RequestInit) {
   try {
